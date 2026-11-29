@@ -1,10 +1,13 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Shield, Lock, Radio, FileText, CheckCircle } from 'lucide-react';
+import { Shield, Lock } from 'lucide-react';
+import { CitizenFAQSection } from '../citizen/CitizenFAQSection';
 
 export function Footer() {
   const { user, isAuthority, isCitizen } = useAuth();
+  const location = useLocation();
+  const isCitizenDashboard = location.pathname === '/citizen' || location.pathname === '/citizen/';
 
   return (
     <footer className="footer">
@@ -50,6 +53,9 @@ export function Footer() {
           </div>
         </div>
       </div>
+
+      {/* Citizen Dashboard FAQ Section: Positioned below footer information columns and above copyright strip */}
+      {isCitizenDashboard && <CitizenFAQSection />}
 
       <div className="footer-bottom">
         <div>&copy; {new Date().getFullYear()} CrisisBridge AI. All rights reserved.</div>

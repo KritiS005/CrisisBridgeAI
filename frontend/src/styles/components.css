@@ -1194,6 +1194,206 @@ body.is-resizing-sidebar * {
 }
 
 /* --------------------------------------------------------------------------
+   Citizen Dashboard Frequently Asked Questions (FAQ) Section
+   -------------------------------------------------------------------------- */
+.citizen-faq-container {
+  max-width: var(--max-width-content);
+  margin: 2.25rem auto 0;
+  width: 100%;
+}
+
+.citizen-faq-card {
+  background: #ffffff;
+  border: 1px solid #ebd9c8;
+  border-radius: var(--radius-lg, 10px);
+  padding: 1.25rem 1.5rem;
+  box-shadow: 0 2px 10px rgba(34, 18, 12, 0.03);
+}
+
+.citizen-faq-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.citizen-faq-header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.citizen-faq-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-terracotta, #8b3a2b);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.85rem;
+  line-height: 1;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.citizen-faq-title {
+  color: var(--color-espresso-dark, #22120c);
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.citizen-faq-collapse-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #6b5a52;
+  transition: background-color var(--transition-fast, 150ms ease), color var(--transition-fast, 150ms ease);
+}
+
+.citizen-faq-collapse-btn:hover {
+  background: rgba(139, 58, 43, 0.06);
+  color: var(--color-terracotta, #8b3a2b);
+}
+
+.citizen-faq-collapse-btn:focus-visible {
+  outline: 2px solid var(--color-terracotta, #8b3a2b);
+  outline-offset: 2px;
+}
+
+.citizen-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 1.15rem;
+  width: 100%;
+}
+
+.citizen-faq-item {
+  width: 100%;
+  background: #fffdfa;
+  border: 1px solid #ebd9c8;
+  border-radius: 8px;
+  overflow: hidden;
+  transition: border-color var(--transition-fast, 150ms ease), background-color var(--transition-fast, 150ms ease), box-shadow var(--transition-fast, 150ms ease);
+}
+
+.citizen-faq-item:hover {
+  border-color: #dfcdbc;
+  background: #ffffff;
+}
+
+.citizen-faq-item--open {
+  border-color: #d8c2ad;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(34, 18, 12, 0.04);
+}
+
+.citizen-faq-question-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  text-align: left;
+  padding: 0.85rem 1.15rem;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--color-espresso-dark, #22120c);
+  transition: background-color var(--transition-fast, 150ms ease);
+}
+
+.citizen-faq-question-btn:hover {
+  background: rgba(139, 58, 43, 0.02);
+}
+
+.citizen-faq-question-btn:focus-visible {
+  outline: 2px solid var(--color-terracotta, #8b3a2b);
+  outline-offset: -2px;
+}
+
+.citizen-faq-question-text {
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: inherit;
+  flex: 1 1 auto;
+}
+
+.citizen-faq-item-chevron {
+  flex-shrink: 0;
+  color: #8c7e75;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), color 0.15s ease;
+}
+
+.citizen-faq-question-btn:hover .citizen-faq-item-chevron {
+  color: var(--color-terracotta, #8b3a2b);
+}
+
+.citizen-faq-item-chevron--open {
+  transform: rotate(180deg);
+  color: var(--color-terracotta, #8b3a2b);
+}
+
+.citizen-faq-answer-wrapper {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.citizen-faq-answer-wrapper--open {
+  grid-template-rows: 1fr;
+}
+
+.citizen-faq-answer-inner {
+  overflow: hidden;
+}
+
+.citizen-faq-answer-text {
+  margin: 0;
+  padding: 0.75rem 1.15rem 0.95rem;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: #4a372d;
+  border-top: 1px solid #f2e7dc;
+}
+
+@media (max-width: 768px) {
+  .citizen-faq-card {
+    padding: 1rem;
+    border-radius: 8px;
+  }
+
+  .citizen-faq-title {
+    font-size: 0.98rem;
+  }
+
+  .citizen-faq-question-btn {
+    padding: 0.75rem 0.85rem;
+  }
+
+  .citizen-faq-question-text {
+    font-size: 0.85rem;
+  }
+
+  .citizen-faq-answer-text {
+    padding: 0.65rem 0.85rem 0.85rem;
+    font-size: 0.82rem;
+  }
+}
+
+/* --------------------------------------------------------------------------
    Buttons System
    -------------------------------------------------------------------------- */
 .btn {
