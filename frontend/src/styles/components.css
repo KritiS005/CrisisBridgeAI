@@ -1197,9 +1197,9 @@ body.is-resizing-sidebar * {
    Citizen Dashboard Frequently Asked Questions (FAQ) Section
    -------------------------------------------------------------------------- */
 .citizen-faq-container {
-  max-width: var(--max-width-content);
-  margin: 2.25rem auto 0;
   width: 100%;
+  margin-top: 1.75rem;
+  box-sizing: border-box;
 }
 
 .citizen-faq-card {
