@@ -92,6 +92,22 @@ export const api = {
 
 
   // Assistance
+  understandEmergencySituation: (data) => request('/assistance/understand', { method: 'POST', body: JSON.stringify(data) }),
+  transcribeEmergencyAudio: async (formData) => {
+    const token = getSessionToken();
+    const response = await fetch(`${API_BASE_URL}/assistance/transcribe`, {
+      method: 'POST',
+      headers: {
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      },
+      body: formData
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.detail || 'Audio transcription failed');
+    }
+    return data;
+  },
   requestAssistance: (assistanceData) => request('/assistance', { method: 'POST', body: JSON.stringify(assistanceData) }),
   getMyAssistanceRequests: () => request('/assistance/my-requests'),
   getAssistanceRequests: (params = {}) => request(`/assistance${buildQueryString(params)}`),
