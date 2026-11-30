@@ -55,10 +55,25 @@ export function HumanApprovalModal({
       onClose={onClose}
       title="Review & Approve Warning"
       size="lg"
+      contentClassName="human-approval-modal"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-        <div style={{ background: 'var(--status-stable-bg)', border: '1px solid var(--status-stable-border)', padding: '0.85rem 1rem', borderRadius: '8px', fontSize: '0.85rem', color: 'var(--status-stable)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <ShieldCheck size={18} color="#16a34a" />
+        {/* Authority Review Notification Banner */}
+        <div
+          style={{
+            background: '#fff6ed',
+            border: '1px solid #fbd9c4',
+            borderLeft: '4px solid var(--color-terracotta, #8b3a2b)',
+            padding: '0.85rem 1rem',
+            borderRadius: '8px',
+            fontSize: '0.85rem',
+            color: 'var(--color-espresso-dark, #22120c)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px'
+          }}
+        >
+          <ShieldCheck size={18} color="var(--color-terracotta, #8b3a2b)" style={{ flexShrink: 0 }} />
           <span>
             <strong>Authority Review:</strong> Verify official details, retrieved guidance, and citizen messages before distribution.
           </span>
@@ -66,18 +81,52 @@ export function HumanApprovalModal({
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
           {/* AREA 1: Official Warning */}
-          <div style={{ background: 'var(--bg-surface-subtle)', border: '1px solid var(--border-medium)', padding: '1rem', borderRadius: '8px' }}>
+          <div
+            style={{
+              background: '#fffaf5',
+              border: '1px solid #f0e1d5',
+              padding: '1rem',
+              borderRadius: '8px'
+            }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-              <strong style={{ fontSize: '0.88rem', color: 'var(--color-espresso-dark)' }}>1. Official Warning</strong>
-              <span className="badge badge-minor" style={{ fontSize: '0.7rem' }}>Authority Input</span>
+              <strong style={{ fontSize: '0.88rem', color: 'var(--color-espresso-dark, #22120c)' }}>1. Official Warning</strong>
+              <span
+                style={{
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  color: '#431407',
+                  background: '#fee8d6',
+                  border: '1px solid #fbc49d',
+                  padding: '2px 8px',
+                  borderRadius: '4px',
+                  letterSpacing: '0.02em',
+                  textTransform: 'uppercase'
+                }}
+              >
+                Authority Input
+              </span>
             </div>
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-              <div><strong>Event:</strong> {warning.disaster_type} ({warning.severity} • {warning.urgency})</div>
-              <div><strong>Title:</strong> {warning.title}</div>
-              <div><strong>Target Region:</strong> {warning.area_name}</div>
+            <div style={{ fontSize: '0.85rem', color: '#4a372d', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <div><strong style={{ color: 'var(--color-espresso-dark, #22120c)' }}>Event:</strong> {warning.disaster_type} ({warning.severity} • {warning.urgency})</div>
+              <div><strong style={{ color: 'var(--color-espresso-dark, #22120c)' }}>Title:</strong> {warning.title}</div>
+              <div><strong style={{ color: 'var(--color-espresso-dark, #22120c)' }}>Target Region:</strong> {warning.area_name}</div>
               <div style={{ marginTop: '0.4rem' }}>
-                <strong>Safety Instructions:</strong>
-                <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.82rem', background: '#ffffff', padding: '0.5rem', borderRadius: '4px', border: '1px solid var(--border-medium)', marginTop: '4px' }}>
+                <strong style={{ color: 'var(--color-espresso-dark, #22120c)' }}>Safety Instructions:</strong>
+                <pre
+                  style={{
+                    whiteSpace: 'pre-wrap',
+                    fontFamily: 'inherit',
+                    fontSize: '0.82rem',
+                    background: '#ffffff',
+                    color: '#2c1810',
+                    padding: '0.65rem 0.75rem',
+                    borderRadius: '6px',
+                    border: '1px solid #eedcd0',
+                    marginTop: '4px',
+                    lineHeight: 1.5
+                  }}
+                >
                   {warning.recommended_instructions}
                 </pre>
               </div>
@@ -85,14 +134,32 @@ export function HumanApprovalModal({
           </div>
 
           {/* AREA 2: Retrieved Safety Guidance */}
-          <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', padding: '1rem', borderRadius: '8px' }}>
+          <div
+            style={{
+              background: '#fffaf5',
+              border: '1px solid #f0e1d5',
+              padding: '1rem',
+              borderRadius: '8px'
+            }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem', flexWrap: 'wrap', gap: '4px' }}>
-              <strong style={{ fontSize: '0.88rem', color: '#0369a1', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Sparkles size={16} color="#0284c7" />
+              <strong style={{ fontSize: '0.88rem', color: 'var(--color-espresso-dark, #22120c)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Sparkles size={16} color="var(--color-terracotta, #8b3a2b)" />
                 <span>2. Retrieved Safety Guidance</span>
               </strong>
               {warning.rag_grounding_score && (
-                <span className="badge badge-stable" style={{ fontSize: '0.7rem', background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', fontWeight: 600 }} title="Source Grounding">
+                <span
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    color: '#431407',
+                    background: '#fee8d6',
+                    border: '1px solid #fbc49d',
+                    padding: '2px 8px',
+                    borderRadius: '4px'
+                  }}
+                  title="Source Grounding"
+                >
                   {warning.rag_grounding_score}
                 </span>
               )}
@@ -105,7 +172,7 @@ export function HumanApprovalModal({
               }
               if (!sources || sources.length === 0) {
                 return (
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontStyle: 'italic', padding: '0.5rem', background: '#ffffff', borderRadius: '6px', border: '1px solid var(--border-light)' }}>
+                  <div style={{ fontSize: '0.82rem', color: '#7c6f64', fontStyle: 'italic', padding: '0.5rem', background: '#ffffff', borderRadius: '6px', border: '1px solid #eedcd0' }}>
                     No external SOP sources retrieved. Warning is based on direct authority input.
                   </div>
                 );
@@ -115,17 +182,42 @@ export function HumanApprovalModal({
                   {sources.map((s, idx) => {
                     const relevancePct = s.score ? Math.round(s.score * 100) : null;
                     return (
-                      <details key={idx} style={{ background: '#ffffff', border: '1px solid var(--status-minor-border)', borderRadius: '6px', padding: '0.4rem 0.6rem', fontSize: '0.78rem' }}>
-                        <summary style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'var(--status-minor)', fontWeight: 600 }}>
-                          <span>• {s.doc_title || s.source_agency}</span>
+                      <details
+                        key={idx}
+                        style={{
+                          background: '#ffffff',
+                          border: '1px solid #f0dfd2',
+                          borderRadius: '6px',
+                          padding: '0.45rem 0.65rem',
+                          fontSize: '0.78rem'
+                        }}
+                      >
+                        <summary style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'var(--color-espresso-dark, #22120c)', fontWeight: 600 }}>
+                          <span style={{ paddingRight: '8px' }}>• {s.doc_title || s.source_agency}</span>
                           {relevancePct && (
-                            <span style={{ fontSize: '0.68rem', color: 'var(--status-minor)', background: 'var(--status-minor-bg)', padding: '1px 5px', borderRadius: '4px', border: '1px solid var(--status-minor-border)' }}>
-                              {relevancePct}% Match
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                fontSize: '0.68rem',
+                                fontWeight: 700,
+                                lineHeight: 1.15,
+                                color: '#5a2010',
+                                background: '#fee8d6',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                border: '1px solid #fbc49d',
+                                flexShrink: 0
+                              }}
+                            >
+                              <span>{relevancePct}%</span>
+                              <span>Match</span>
                             </span>
                           )}
                         </summary>
-                        <div style={{ marginTop: '0.35rem', paddingTop: '0.35rem', borderTop: '1px dashed var(--border-medium)', fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
-                          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginBottom: 2 }}>
+                        <div style={{ marginTop: '0.35rem', paddingTop: '0.35rem', borderTop: '1px dashed #eedcd0', fontSize: '0.75rem', color: '#4a372d', whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
+                          <div style={{ fontSize: '0.68rem', color: '#7c6f64', marginBottom: 2 }}>
                             Topic: {s.topic}
                           </div>
                           {s.text?.trim()}

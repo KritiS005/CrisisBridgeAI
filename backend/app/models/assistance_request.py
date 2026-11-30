@@ -44,6 +44,15 @@ class AssistanceRequest(Base):
     resolved_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
     resolution_notes = Column(Text, nullable=True)
+
+    # Generative AI Emergency Understanding Metadata
+    original_description = Column(Text, nullable=True)
+    voice_transcript = Column(Text, nullable=True)
+    detected_language = Column(String(50), nullable=True) # en, hi, mixed
+    ai_summary = Column(Text, nullable=True)
+    ai_extracted_data = Column(Text, nullable=True) # JSON payload of structured extraction
+    ai_reviewed = Column(Integer, default=0, nullable=True) # 1 if citizen reviewed & approved AI suggestions
+    ai_processing_status = Column(String(50), nullable=True) # reviewed_and_applied, manual_only, fallback_used
     
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

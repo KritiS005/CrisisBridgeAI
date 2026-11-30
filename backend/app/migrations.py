@@ -21,7 +21,14 @@ def run_safe_migrations():
         ("citizen_verified_at", "DATETIME"),
         ("citizen_verification_notes", "TEXT"),
         ("resolved_by_id", "INTEGER REFERENCES users(id)"),
-        ("resolution_notes", "TEXT")
+        ("resolution_notes", "TEXT"),
+        ("original_description", "TEXT"),
+        ("voice_transcript", "TEXT"),
+        ("detected_language", "VARCHAR(50)"),
+        ("ai_summary", "TEXT"),
+        ("ai_extracted_data", "TEXT"),
+        ("ai_reviewed", "INTEGER DEFAULT 0"),
+        ("ai_processing_status", "VARCHAR(50)"),
     ]
     
     with engine.connect() as conn:

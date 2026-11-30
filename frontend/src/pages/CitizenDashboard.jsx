@@ -6,6 +6,7 @@ import { useNotification } from '../context/NotificationContext';
 import { useWebSocket } from '../context/WebSocketContext';
 import { ActiveWarningCard } from '../components/citizen/ActiveWarningCard';
 import { QuickIntakeForm } from '../components/citizen/QuickIntakeForm';
+import { CitizenFAQSection } from '../components/citizen/CitizenFAQSection';
 import { LocationPicker } from '../components/common/LocationPicker';
 import { Modal } from '../components/common/Modal';
 import { BackButton } from '../components/common/BackButton';
@@ -602,6 +603,9 @@ export function CitizenDashboard() {
             </div>
           )}
         </section>
+
+        {/* ── Frequently Asked Questions ── */}
+        <CitizenFAQSection />
       </div>
 
       {/* ── Location Update Modal ── */}

@@ -21,7 +21,10 @@ import {
   Check,
   ExternalLink,
   AlertOctagon,
-  RefreshCw
+  RefreshCw,
+  Sparkles,
+  Mic,
+  FileText
 } from 'lucide-react';
 
 export function AssistanceRequestDetail() {
@@ -274,6 +277,24 @@ export function AssistanceRequestDetail() {
                 </h1>
                 <Badge status={request.status} />
                 <Badge status={request.urgency_level} />
+                {request.ai_reviewed ? (
+                  <span
+                    className="badge"
+                    style={{
+                      background: '#fef3c7',
+                      color: '#92400e',
+                      border: '1px solid #fde68a',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4
+                    }}
+                  >
+                    <Sparkles size={11} />
+                    <span>AI Assisted &amp; Citizen Confirmed</span>
+                  </span>
+                ) : null}
               </div>
               <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: '4px 0 0 0', display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Clock size={13} color="var(--text-muted)" />
@@ -300,6 +321,133 @@ export function AssistanceRequestDetail() {
           </button>
         </div>
       </div>
+
+      {/* ── Generative AI Situation Assessment & Traceability Card ── */}
+      {(request.ai_summary || request.original_description || request.voice_transcript) && (
+        <div
+          className="card"
+          style={{
+            marginBottom: '1.5rem',
+            padding: '1.4rem 1.6rem',
+            background: '#ffffff',
+            border: '1px solid #d97706',
+            borderRadius: '12px',
+            boxShadow: '0 4px 16px rgba(217, 119, 6, 0.06)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #fef3c7', paddingBottom: '0.65rem', marginBottom: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: '#fffbeb', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#b45309' }}>
+                <Sparkles size={16} />
+              </div>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#78350f', fontWeight: 700 }}>
+                Generative AI Emergency Situation Assessment
+              </h3>
+            </div>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              {request.detected_language && (
+                <span style={{ fontSize: '0.72rem', background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: '999px', fontWeight: 700, textTransform: 'uppercase' }}>
+                  Language: {request.detected_language}
+                </span>
+              )}
+              {request.ai_processing_status && (
+                <span style={{ fontSize: '0.72rem', background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
+                  {request.ai_processing_status.replace(/_/g, ' ').toUpperCase()}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* AI Situation Summary */}
+          {request.ai_summary && (
+            <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', borderRadius: '8px', padding: '0.9rem 1.1rem', marginBottom: '1rem' }}>
+              <span style={{ fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', color: '#92400e', letterSpacing: '0.04em', display: 'block', marginBottom: '4px' }}>
+                AI-Organized Situation Summary
+              </span>
+              <p style={{ margin: 0, fontSize: '0.92rem', color: '#451a03', lineHeight: 1.55 }}>
+                {request.ai_summary}
+              </p>
+            </div>
+          )}
+
+          {/* Side-by-Side: Original Statements vs Citizen Confirmed Values */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
+            {/* Original Citizen Statements */}
+            <div style={{ background: '#faf7f2', border: '1px solid #ede5da', borderRadius: '8px', padding: '0.85rem' }}>
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: '#6e5c53', letterSpacing: '0.04em', display: 'block', marginBottom: '6px' }}>
+                Original Citizen Statements (Verbatim)
+              </span>
+              {request.original_description && (
+                <div style={{ marginBottom: '0.5rem' }}>
+                  <div style={{ fontSize: '0.75rem', color: '#8c7e75', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <FileText size={12} />
+                    <span>Typed Message:</span>
+                  </div>
+                  <p style={{ margin: '2px 0 0 0', fontSize: '0.85rem', color: '#2c1a14', fontStyle: 'italic', background: '#ffffff', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2d8cd' }}>
+                    "{request.original_description}"
+                  </p>
+                </div>
+              )}
+              {request.voice_transcript && (
+                <div>
+                  <div style={{ fontSize: '0.75rem', color: '#8c7e75', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <Mic size={12} color="#8b3a2b" />
+                    <span>Voice Recording Transcript:</span>
+                  </div>
+                  <p style={{ margin: '2px 0 0 0', fontSize: '0.85rem', color: '#2c1a14', fontStyle: 'italic', background: '#ffffff', padding: '6px 10px', borderRadius: '6px', border: '1px solid #e2d8cd' }}>
+                    "{request.voice_transcript}"
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Extracted JSON Details if Available */}
+            {(() => {
+              let extracted = null;
+              try {
+                if (request.ai_extracted_data) extracted = JSON.parse(request.ai_extracted_data);
+              } catch (e) {}
+
+              return (
+                <div style={{ background: '#fcfdfb', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.85rem' }}>
+                  <span style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', color: '#475569', letterSpacing: '0.04em', display: 'block', marginBottom: '6px' }}>
+                    Extracted Operational Parameters
+                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.82rem' }}>
+                    <div><strong>Suggested Category:</strong> {extracted?.category_label || request.category}</div>
+                    <div><strong>Identified Headcount:</strong> {extracted?.headcount ?? request.headcount}</div>
+                    <div><strong>Assessed Urgency:</strong> {request.urgency_level} {extracted?.urgency_reason ? `(${extracted.urgency_reason})` : ''}</div>
+                    {extracted?.immediate_danger && extracted.immediate_danger.length > 0 && (
+                      <div style={{ marginTop: '4px' }}>
+                        <span style={{ color: '#dc2626', fontWeight: 600 }}>Identified Hazards:</span>
+                        <ul style={{ margin: '2px 0 0 16px', padding: 0 }}>
+                          {extracted.immediate_danger.map((d, i) => (
+                            <li key={i}>{d}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {extracted?.missing_information && extracted.missing_information.length > 0 && (
+                      <div style={{ marginTop: '4px' }}>
+                        <span style={{ color: '#d97706', fontWeight: 600 }}>Missing Information Flags:</span>
+                        <ul style={{ margin: '2px 0 0 16px', padding: 0 }}>
+                          {extracted.missing_information.map((m, i) => (
+                            <li key={i} style={{ color: '#92400e' }}>{m}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          <small style={{ display: 'block', marginTop: '0.85rem', color: '#78350f', fontSize: '0.74rem' }}>
+            * AI assists operational understanding and triage prioritization. Final emergency response and dispatch decisions remain with authorized emergency commanders.
+          </small>
+        </div>
+      )}
 
       {/* Main Grid: Details + Operational Lifecycle */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.5rem', marginBottom: '1.75rem' }}>

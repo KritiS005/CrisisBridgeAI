@@ -161,9 +161,26 @@ export function AssistanceTriageTable({
                     <strong style={{ textTransform: 'capitalize' }}>
                       {req.category.replace('_', ' ')}
                     </strong>
+                    {req.ai_reviewed ? (
+                      <span
+                        style={{
+                          fontSize: '0.66rem',
+                          background: '#fef3c7',
+                          color: '#92400e',
+                          border: '1px solid #fde68a',
+                          padding: '1px 5px',
+                          borderRadius: '4px',
+                          fontWeight: 700,
+                          marginLeft: '6px'
+                        }}
+                        title="AI Assisted & Citizen Confirmed"
+                      >
+                        AI
+                      </span>
+                    ) : null}
                     <Link
                       to={`/authority/assistance/${req.id}`}
-                      style={{ fontSize: '0.72rem', color: 'var(--color-terracotta)', textDecoration: 'none', display: 'inline-block', fontWeight: 600 }}
+                      style={{ fontSize: '0.72rem', color: 'var(--color-terracotta)', textDecoration: 'none', display: 'block', fontWeight: 600 }}
                       title="View full request details"
                     >
                       Req #{req.id}

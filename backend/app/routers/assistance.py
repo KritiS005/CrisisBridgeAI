@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
 from sqlalchemy.orm import Session
 from backend.app.database import get_db
 from backend.app.models.user import User
@@ -13,13 +13,17 @@ from backend.app.schemas.assistance import (
     AssistanceRequestOut,
     AssistanceDispatch,
     AssistanceVerifyArrival,
-    AssistanceResolve
+    AssistanceResolve,
+    AssistanceUnderstandingRequest,
+    AssistanceUnderstandingResponse,
+    AudioTranscriptionResponse
 )
 from backend.app.services.auth_service import get_current_user, require_authenticated_user, require_authority
 from backend.app.services.analytics_service import compute_zone_metrics
 from backend.app.services.audit_service import log_audit_event
 from backend.app.services.websocket_manager import ws_manager
 from backend.app.services.notification_service import notification_service
+from backend.app.services.assistance_ai_service import extract_assistance_with_ai, transcribe_audio_file
 
 router = APIRouter(prefix="/assistance", tags=["Assistance Requests"])
 
@@ -52,6 +56,72 @@ def _enrich_assistance_out(req: AssistanceRequest, db: Session) -> AssistanceReq
             out.zone_name = z.name
 
     return out
+
+@router.post("/understand", response_model=AssistanceUnderstandingResponse)
+async def understand_emergency_situation(
+    req_in: AssistanceUnderstandingRequest,
+    current_user: Optional[User] = Depends(get_current_user)
+):
+    """
+    Generative AI–Powered Emergency Assistance Understanding:
+    Analyzes typed or transcribed emergency descriptions in Hindi, English,
+    or mixed Hindi-English (Hinglish).
+    Extracts structured assistance categories, headcounts, urgency, locations,
+    and missing information with zero hallucination.
+    """
+    if not req_in.text or not req_in.text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Emergency situation description cannot be empty."
+        )
+
+    try:
+        extracted = await extract_assistance_with_ai(
+            text=req_in.text,
+            language_hint=req_in.language_hint or "auto"
+        )
+        return AssistanceUnderstandingResponse(**extracted)
+    except Exception as err:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Emergency understanding failed: {str(err)}"
+        )
+
+@router.post("/transcribe", response_model=AudioTranscriptionResponse)
+async def transcribe_voice_emergency(
+    file: UploadFile = File(...),
+    current_user: Optional[User] = Depends(get_current_user)
+):
+    """
+    Multilingual speech-to-text endpoint for voice emergency descriptions:
+    Receives voice recording from browser MediaRecorder.
+    Validates audio format and size (max 25MB).
+    Transcribes spoken Hindi, English, or mixed speech via Gemini / Whisper.
+    """
+    # Validate content type
+    allowed_types = ["audio/webm", "audio/wav", "audio/mp4", "audio/ogg", "audio/mpeg", "audio/x-m4a", "audio/aac", "video/webm"]
+    content_type = file.content_type or "audio/webm"
+    if not any(t in content_type.lower() for t in allowed_types) and not file.filename.lower().endswith(('.webm', '.wav', '.mp3', '.ogg', '.m4a', '.mp4')):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported audio format '{content_type}'. Please use webm, wav, mp3, ogg, or mp4."
+        )
+
+    # Read and validate size (max 25MB)
+    file_bytes = await file.read()
+    if len(file_bytes) > 25 * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Audio recording exceeds 25MB limit."
+        )
+
+    res = await transcribe_audio_file(
+        file_bytes=file_bytes,
+        content_type=content_type,
+        filename=file.filename or "recording.webm"
+    )
+
+    return AudioTranscriptionResponse(**res)
 
 @router.post("", response_model=AssistanceRequestOut, status_code=status.HTTP_201_CREATED)
 async def request_assistance(
@@ -86,6 +156,13 @@ async def request_assistance(
         longitude=req_in.longitude,
         contact_phone=req_in.contact_phone,
         special_notes=req_in.special_notes,
+        original_description=req_in.original_description,
+        voice_transcript=req_in.voice_transcript,
+        detected_language=req_in.detected_language,
+        ai_summary=req_in.ai_summary,
+        ai_extracted_data=req_in.ai_extracted_data,
+        ai_reviewed=1 if req_in.ai_reviewed else 0,
+        ai_processing_status=req_in.ai_processing_status or ("reviewed_and_applied" if req_in.ai_reviewed else "manual_only"),
         status="Pending",
         created_at=now
     )
@@ -120,6 +197,8 @@ async def request_assistance(
         "headcount": new_req.headcount,
         "location_description": new_req.location_description,
         "citizen_name": current_user.full_name if current_user else "Citizen",
+        "ai_summary": new_req.ai_summary,
+        "ai_reviewed": bool(new_req.ai_reviewed),
         "created_at": new_req.created_at.isoformat() if new_req.created_at else None
     })
 
