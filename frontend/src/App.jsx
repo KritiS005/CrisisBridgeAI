@@ -29,6 +29,7 @@ import { CitizenIncidentReports } from './pages/CitizenIncidentReports';
 import { AuthorityIncidentReports } from './pages/AuthorityIncidentReports';
 import { ReportDetail } from './pages/ReportDetail';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { TriagePage } from './pages/TriagePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 // Styles
@@ -264,6 +265,14 @@ export function App() {
                 element={
                   <ProtectedRoute requireRole="authority">
                     <AssistanceRequestDetail />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/triage"
+                element={
+                  <ProtectedRoute requireRole="authority">
+                    <TriagePage />
                   </ProtectedRoute>
                 }
               />

@@ -46,6 +46,9 @@ class Warning(Base):
     ai_feedback_notes = Column(Text, nullable=True)
     approved_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     approved_at = Column(DateTime(timezone=True), nullable=True)
+    comprehension_score_before = Column(Integer, nullable=True)
+    comprehension_score_after = Column(Integer, nullable=True)
+    ignored_persona_risks_json = Column(Text, nullable=True)
     
     # RAG (Retrieval-Augmented Generation) Grounding Metadata
     rag_sources_json = Column(Text, nullable=True)      # JSON list of retrieved trusted guidance sources

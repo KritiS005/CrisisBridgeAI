@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Circle, useMap, useMapEvents } from 'react-leaflet';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { MapContainer, TileLayer, LayersControl, Marker, Circle, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import { MapPin, Search, Navigation, CheckCircle2, Shield, AlertCircle, RefreshCw, X, Check } from 'lucide-react';
 
@@ -71,6 +71,7 @@ export function LocationPicker({
   value = {},
   onChange,
   required = true,
+  autoDetect = true,
   title = "Where are you located?"
 }) {
   const [selectedLat, setSelectedLat] = useState(value.latitude || null);
@@ -80,6 +81,7 @@ export function LocationPicker({
   const [city, setCity] = useState(value.city || '');
   const [state, setState] = useState(value.state || '');
   const [postalCode, setPostalCode] = useState(value.postal_code || '');
+  const [accuracyRadius, setAccuracyRadius] = useState(value.location_accuracy_radius_m || 50);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -90,11 +92,16 @@ export function LocationPicker({
 
   const defaultCenter = selectedLat && selectedLng ? [selectedLat, selectedLng] : [20.5937, 78.9629];
   const [mapCenter, setMapCenter] = useState(defaultCenter);
-  const [mapZoom, setMapZoom] = useState(selectedLat && selectedLng ? 13 : 5);
+  const [mapZoom, setMapZoom] = useState(selectedLat && selectedLng ? 16 : 5);
 
-  // Stale request guards
+  // Stale request guards & mount auto-detect guard
   const activeSearchIdRef = useRef(0);
   const activeGeocodeIdRef = useRef(0);
+  const hasAutoDetectedRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
 
   // Sync internal coordinate/address state if the parent externally updates the location prop
   // (e.g. pre-populating on profile edit). Does NOT touch isConfirmed — confirmation is only
@@ -118,23 +125,28 @@ export function LocationPicker({
     }
   }, [value.latitude, value.longitude, value.location_name]);
 
-  const handleMapClick = async (lat, lng) => {
+  const handleMapClick = useCallback(async (lat, lng, options = {}) => {
+    const {
+      autoConfirm = false,
+      accuracyMeters = 50,
+      targetZoom = null
+    } = options;
     const geocodeId = ++activeGeocodeIdRef.current;
 
     setSelectedLat(lat);
     setSelectedLng(lng);
+    setAccuracyRadius(accuracyMeters);
     setMapCenter([lat, lng]);
-    setMapZoom(13);
-    setIsConfirmed(false); // Invalidate confirmation
+    setMapZoom((prevZoom) => targetZoom || Math.max(prevZoom, 16));
+    setIsConfirmed(autoConfirm);
     setSearchError(null);
 
     // Initial placeholder while reverse geocoding completes
-    const fallbackName = `Selected Area (${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E)`;
+    const fallbackName = `Exact Pin (${lat.toFixed(6)}°N, ${lng.toFixed(6)}°E)`;
     setLocationName(fallbackName);
 
-    // Notify parent immediately of unconfirmed change so stale confirmation cannot be submitted
-    if (onChange) {
-      onChange({
+    if (onChangeRef.current) {
+      onChangeRef.current({
         location_name: fallbackName,
         latitude: lat,
         longitude: lng,
@@ -142,15 +154,15 @@ export function LocationPicker({
         city: '',
         state: '',
         postal_code: '',
-        location_accuracy_radius_m: 500.0,
-        is_confirmed: false
+        location_accuracy_radius_m: accuracyMeters,
+        is_confirmed: autoConfirm
       });
     }
 
-    // Reverse geocode via Nominatim
+    // Detailed street-level reverse geocode via Nominatim (zoom=18)
     try {
       const resp = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
         {
           headers: { 'Accept-Language': 'en' },
           signal: AbortSignal.timeout(8000)
@@ -164,25 +176,30 @@ export function LocationPicker({
         const data = await resp.json();
         if (data && data.address) {
           const addr = data.address;
-          const sub = addr.suburb || addr.neighbourhood || addr.village || addr.town || addr.hamlet || addr.quarter || addr.city_district || '';
+          const streetPart = [
+            addr.house_number,
+            addr.road || addr.residential || addr.pedestrian || addr.footway || addr.path
+          ].filter(Boolean).join(' ');
+          const landmarkPart = addr.amenity || addr.building || addr.shop || addr.office || '';
+          const sub = addr.neighbourhood || addr.suburb || addr.quarter || addr.village || addr.town || addr.hamlet || addr.city_district || '';
           const c = addr.city || addr.town || addr.municipality || '';
           const d = addr.state_district || addr.county || '';
           const s = addr.state || '';
           const p = addr.postcode || '';
 
-          let resolved = '';
-          if (sub && c && sub !== c) {
-            resolved = `${sub}, ${c}`;
-          } else if (sub) {
-            resolved = d ? `${sub}, ${d}` : sub;
-          } else if (data.name) {
-            resolved = c ? `${data.name}, ${c}` : data.name;
-          } else if (c) {
-            resolved = `${c} Area`;
-          } else if (d) {
-            resolved = `${d} District Area`;
-          } else {
-            resolved = data.display_name ? data.display_name.split(',').slice(0, 2).join(', ') : fallbackName;
+          const parts = [];
+          const seen = new Set();
+          for (const raw of [landmarkPart, streetPart, sub, c || d]) {
+            const val = (raw || '').trim();
+            if (val && !seen.has(val.toLowerCase())) {
+              seen.add(val.toLowerCase());
+              parts.push(val);
+            }
+          }
+
+          let resolved = parts.join(', ');
+          if (!resolved) {
+            resolved = data.display_name ? data.display_name.split(',').slice(0, 3).join(', ') : fallbackName;
           }
 
           setLocationName(resolved);
@@ -191,9 +208,8 @@ export function LocationPicker({
           setState(s);
           setPostalCode(p);
 
-          // Update parent with enriched address details (still unconfirmed until user clicks Confirm)
-          if (onChange) {
-            onChange({
+          if (onChangeRef.current) {
+            onChangeRef.current({
               location_name: resolved,
               latitude: lat,
               longitude: lng,
@@ -201,18 +217,17 @@ export function LocationPicker({
               city: c,
               state: s,
               postal_code: p,
-              location_accuracy_radius_m: 500.0,
-              is_confirmed: false
+              location_accuracy_radius_m: accuracyMeters,
+              is_confirmed: autoConfirm
             });
           }
         }
       }
     } catch (err) {
-      // Discard errors from aborted or superseded calls
       if (geocodeId !== activeGeocodeIdRef.current) return;
       console.warn('Reverse geocoding unavailable, using coordinate label:', err);
     }
-  };
+  }, []);
 
   const handleSelectSearchResult = (result) => {
     // Invalidate any active background reverse geocoding
@@ -336,9 +351,11 @@ export function LocationPicker({
     }
   };
 
-  const handleUseDeviceLocation = () => {
+  const handleUseDeviceLocation = useCallback((silent = false) => {
     if (!navigator.geolocation) {
-      setSearchError('Geolocation is not supported by your browser. Please search for your area above.');
+      if (!silent) {
+        setSearchError('Geolocation is not supported by your browser. Click directly on the map to set your exact pin.');
+      }
       return;
     }
 
@@ -347,25 +364,39 @@ export function LocationPicker({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocatingDevice(false);
-        const { latitude, longitude } = pos.coords;
-        handleMapClick(latitude, longitude);
+        const { latitude, longitude, accuracy } = pos.coords;
+        const acc = accuracy ? Math.max(15, Math.round(accuracy)) : 50;
+        handleMapClick(latitude, longitude, {
+          autoConfirm: true,
+          accuracyMeters: acc,
+          targetZoom: 17
+        });
       },
       (err) => {
         setLocatingDevice(false);
         console.warn('Geolocation failed:', err);
-        let msg = 'Could not access device location. Please search for your locality or select it on the map.';
+        if (silent) return;
+        let msg = 'Could not access device location. Click directly on the map to drop an exact pin.';
         if (err.code === 1) {
-          msg = 'Location permission was denied. You can search for your city or click directly on the map.';
+          msg = 'Location permission was denied. Allow location access or click directly on the map to drop an exact pin.';
         } else if (err.code === 2) {
-          msg = 'Position unavailable. Please search for your city or click directly on the map.';
+          msg = 'Position unavailable. Click directly on the map to drop an exact pin.';
         } else if (err.code === 3) {
-          msg = 'Location request timed out. Please search for your locality above.';
+          msg = 'Location request timed out. Click "Use Current Location" to retry or click on the map.';
         }
         setSearchError(msg);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
-  };
+  }, [handleMapClick]);
+
+  // Automatically detect exact GPS location on mount when no location is pre-populated
+  useEffect(() => {
+    if (autoDetect && !hasAutoDetectedRef.current && !value.latitude && !value.longitude) {
+      hasAutoDetectedRef.current = true;
+      handleUseDeviceLocation(true);
+    }
+  }, [autoDetect, value.latitude, value.longitude, handleUseDeviceLocation]);
 
   const handleConfirmLocation = () => {
     if (!selectedLat || !selectedLng || !locationName.trim()) {
@@ -441,7 +472,7 @@ export function LocationPicker({
           type="button"
           id="btn-use-current-location"
           className="btn-use-location"
-          onClick={handleUseDeviceLocation}
+          onClick={() => handleUseDeviceLocation(false)}
           disabled={locatingDevice}
           aria-label="Use device current location"
         >
@@ -555,23 +586,53 @@ export function LocationPicker({
         <MapContainer
           center={mapCenter}
           zoom={mapZoom}
+          maxZoom={19}
           style={{ width: '100%', height: '100%' }}
-          scrollWheelZoom={false}
+          scrollWheelZoom={true}
         >
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
+          <LayersControl position="topright">
+            <LayersControl.BaseLayer checked name="Detailed Street Map">
+              <TileLayer
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                maxZoom={19}
+              />
+            </LayersControl.BaseLayer>
+            <LayersControl.BaseLayer name="Satellite Imagery">
+              <TileLayer
+                attribution='Tiles &copy; Esri'
+                url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                maxZoom={19}
+              />
+            </LayersControl.BaseLayer>
+            <LayersControl.BaseLayer name="Humanitarian Detail">
+              <TileLayer
+                attribution='&copy; OpenStreetMap France'
+                url="https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png"
+                maxZoom={19}
+              />
+            </LayersControl.BaseLayer>
+          </LayersControl>
           <MapResizer />
           <MapCenterController center={mapCenter} zoom={mapZoom} />
-          <MapClickHandler onLocationSelect={handleMapClick} />
+          <MapClickHandler onLocationSelect={(lat, lng) => handleMapClick(lat, lng, { targetZoom: Math.max(mapZoom, 17) })} />
 
           {selectedLat && selectedLng && (
             <>
-              <Marker position={[selectedLat, selectedLng]} icon={citizenPinIcon} />
+              <Marker
+                position={[selectedLat, selectedLng]}
+                icon={citizenPinIcon}
+                draggable={true}
+                eventHandlers={{
+                  dragend: (e) => {
+                    const pos = e.target.getLatLng();
+                    handleMapClick(pos.lat, pos.lng, { targetZoom: Math.max(mapZoom, 17) });
+                  }
+                }}
+              />
               <Circle
                 center={[selectedLat, selectedLng]}
-                radius={500}
+                radius={accuracyRadius}
                 pathOptions={{
                   color: isConfirmed ? '#15803d' : '#8b3a2b',
                   fillColor: isConfirmed ? '#16a34a' : '#c2410c',
@@ -607,7 +668,7 @@ export function LocationPicker({
                   {locationName}
                 </strong>
                 <span style={{ fontSize: '0.82rem', color: isConfirmed ? '#166534' : 'var(--color-warm-brown)' }}>
-                  {[district, city, state].filter(Boolean).join(', ') || 'Local Warning Area'} &bull; ({selectedLat?.toFixed(4)}°, {selectedLng?.toFixed(4)}°)
+                  {[district, city, state].filter(Boolean).join(', ') || 'Exact Pin Location'} &bull; ({selectedLat?.toFixed(6)}°, {selectedLng?.toFixed(6)}°) &bull; ±{accuracyRadius}m
                 </span>
               </div>
 

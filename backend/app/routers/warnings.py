@@ -558,7 +558,59 @@ async def human_authority_approval_layer(
         )
 
     action = approval_action.action.lower()
+    derived_ignored_risks: List[Dict[str, Any]] = []
+
+    def _resolve_comprehension_test(test_id_val: int, valid_hashes: set, label: str):
+        from backend.app.models.comprehension_test import ComprehensionTest
+        rec = db.query(ComprehensionTest).filter(ComprehensionTest.id == test_id_val).first()
+        if not rec:
+            raise HTTPException(status_code=404, detail=f"Comprehension {label} (id={test_id_val}) not found.")
+        if current_user.role != "administrator" and rec.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Comprehension {label} belongs to another user.",
+            )
+        if valid_hashes and rec.input_hash not in valid_hashes:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Comprehension {label} is stale or does not match this warning's text.",
+            )
+        return rec
+
     if action in ["approve", "edit"]:
+        if approval_action.test_id is not None or approval_action.test_id_after is not None:
+            from backend.app.services.comprehension_service import compute_input_hash, sanitize_untrusted_text
+            before_candidates = [
+                warning.recommended_instructions,
+                warning.ai_simplified_en,
+                approval_action.ai_simplified_en,
+            ]
+            valid_before_hashes = {
+                compute_input_hash(sanitize_untrusted_text(t)) for t in before_candidates if t and t.strip()
+            }
+            final_en = approval_action.ai_simplified_en or warning.ai_simplified_en or warning.recommended_instructions
+            valid_after_hashes = (
+                {compute_input_hash(sanitize_untrusted_text(final_en))} if final_en and final_en.strip() else set()
+            )
+
+            before_rec = None
+            after_rec = None
+            if approval_action.test_id is not None:
+                before_rec = _resolve_comprehension_test(approval_action.test_id, valid_before_hashes, "test_id")
+                warning.comprehension_score_before = before_rec.score
+            if approval_action.test_id_after is not None:
+                after_rec = _resolve_comprehension_test(approval_action.test_id_after, valid_after_hashes, "test_id_after")
+                warning.comprehension_score_after = after_rec.score
+
+            risk_source = after_rec or before_rec
+            if risk_source and risk_source.personas_json:
+                try:
+                    personas_list = json.loads(risk_source.personas_json)
+                    derived_ignored_risks = [p for p in personas_list if p.get("status") == "risk"]
+                    warning.ignored_persona_risks_json = json.dumps(derived_ignored_risks, ensure_ascii=False)
+                except Exception:
+                    derived_ignored_risks = []
+
         warning.ai_approval_status = "Approved" if action == "approve" else "Edited"
         warning.status = "Active"
         warning.approved_by_id = current_user.id
@@ -649,7 +701,20 @@ async def human_authority_approval_layer(
         entity_type="Warning",
         entity_id=warning.id,
         user=current_user,
-        summary=summary
+        summary=summary,
+        details={
+            "action": action,
+            "test_id": approval_action.test_id,
+            "test_id_after": approval_action.test_id_after,
+            "comprehension_score_before": warning.comprehension_score_before,
+            "comprehension_score_after": warning.comprehension_score_after,
+            "ignored_persona_risks": derived_ignored_risks,
+            "actor": {
+                "user_id": current_user.id,
+                "email": current_user.email,
+                "role": current_user.role,
+            },
+        },
     )
 
     return warning

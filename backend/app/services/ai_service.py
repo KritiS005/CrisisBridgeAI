@@ -592,7 +592,7 @@ async def generate_simplified_citizen_communication(
             async with httpx.AsyncClient(timeout=20.0) as client:
                 url = (
                     "https://generativelanguage.googleapis.com/v1beta/"
-                    f"models/gemini-1.5-flash:generateContent?key={settings.GEMINI_API_KEY}"
+                    f"models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
                 )
                 prompt_text = (
                     f"{system_prompt}\n\n"

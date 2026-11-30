@@ -156,3 +156,79 @@ def validate_grounding_safety(
 
     validation_note = "Valid grounded warning." if not deductions else f"Grounded with notices: {'; '.join(deductions)}"
     return True, validation_note, score_str, total_score
+
+
+def validate_rewrite_grounding(
+    original_text: str,
+    rewrite_text: str,
+    db=None,
+    retrieved_sources: Optional[List[Dict[str, Any]]] = None
+) -> Tuple[bool, List[str]]:
+    """
+    Verifies that a comprehension rewrite does NOT introduce any phone number,
+    shelter, camp, hospital, or street address absent from the original warning,
+    the verified Resource database, or approved SOP documents.
+    """
+    if not rewrite_text or not rewrite_text.strip():
+        return False, ["Rewrite text is empty."]
+
+    reasons: List[str] = []
+    orig_lower = (original_text or "").lower()
+
+    # Collect allowed texts from DB resources and retrieved SOPs
+    db_resource_texts: List[str] = []
+    db_phones: set = set()
+    if db is not None:
+        try:
+            from backend.app.models.resource import Resource
+            for res in db.query(Resource).all():
+                if res.name:
+                    db_resource_texts.append(res.name.lower())
+                if res.address:
+                    db_resource_texts.append(res.address.lower())
+                if res.contact_phone:
+                    db_phones.add(res.contact_phone.replace("-", "").replace(" ", ""))
+        except Exception:
+            pass
+
+    sop_texts: List[str] = []
+    if retrieved_sources:
+        for src in retrieved_sources:
+            if src.get("text"):
+                sop_texts.append(src["text"].lower())
+
+    allowed_corpus = " ".join([orig_lower] + db_resource_texts + sop_texts)
+
+    # 1. Reject ungrounded phone numbers (including 7-12 digit numbers & Indian helplines)
+    phone_pattern = r"\b(?:\+?\d{1,3}[-\s]?)?(?:1[0-9]{2,3}|\d{3,5}[-\s]?\d{5,8})\b"
+    allowed_known = {"112", "1077", "1070", "108", "100", "101", "102", "1926", "1554", "01124363260"}
+    orig_nums = {n.replace("-", "").replace(" ", "") for n in re.findall(phone_pattern, original_text or "")}
+    sop_nums = {n.replace("-", "").replace(" ", "") for n in re.findall(phone_pattern, " ".join(sop_texts))}
+    allowed_nums = allowed_known | orig_nums | db_phones | sop_nums
+
+    for raw_num in re.findall(phone_pattern, rewrite_text):
+        norm = raw_num.replace("-", "").replace(" ", "")
+        if norm not in allowed_nums:
+            reasons.append(f"Rejected ungrounded phone number: '{raw_num}'")
+
+    # 2. Reject ungrounded shelters, relief camps, hospitals, or named addresses
+    non_facility_starters = {
+        "please", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "may", "june", "july", "august", "september",
+        "october", "november", "december", "today", "tonight", "immediately", "warning", "alert",
+        "emergency", "stay", "move", "keep", "avoid", "follow", "check", "call", "leave", "head",
+        "seek", "go", "nearest", "local", "official", "nearest",
+    }
+    facility_pattern = re.compile(
+        r"\b([A-Z][A-Za-z0-9'&-]+(?:\s+[A-Z][A-Za-z0-9'&-]+){0,3}\s+"
+        r"(?:Shelter|Relief Camp|Camp|Hospital|School|Center|Centre|Hall|Complex|Road|Street|Marg|Avenue))\b"
+    )
+    for match in facility_pattern.finditer(rewrite_text):
+        candidate = match.group(1).strip()
+        first_word = candidate.split()[0].lower()
+        if first_word in non_facility_starters:
+            continue
+        if candidate.lower() not in allowed_corpus:
+            reasons.append(f"Rejected ungrounded shelter/facility/address: '{candidate}'")
+
+    return len(reasons) == 0, reasons

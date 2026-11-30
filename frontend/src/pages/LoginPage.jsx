@@ -64,9 +64,9 @@ export function LoginPage() {
           <div className="login-promo-heading-wrapper">
             <div className="login-promo-accent-bar" aria-hidden="true" />
             <h1 className="login-promo-heading">
-              <span className="promo-line-text">Turning Disaster</span>
-              <span className="promo-line-text">Warnings into</span>
-              <span className="promo-line-highlight">Community Action.</span>
+              <span className="promo-line-text">Disaster Warning</span>
+              <span className="promo-line-text">&amp; Response</span>
+              <span className="promo-line-highlight">Coordination Portal</span>
             </h1>
           </div>
 
@@ -185,26 +185,6 @@ export function LoginPage() {
                 <span>{loading ? 'Authenticating...' : 'Sign In'}</span>
               </button>
             </form>
-
-            {/* Soft Layered Wave Decoration at Bottom of Card */}
-            <div className="login-card-wave-bg" aria-hidden="true">
-              <svg
-                viewBox="0 0 400 95"
-                preserveAspectRatio="none"
-                className="login-card-wave-svg"
-              >
-                <path
-                  d="M0,40 C80,15 160,55 250,28 C320,12 370,35 400,25 L400,95 L0,95 Z"
-                  fill="#f5e6e0"
-                  fillOpacity="0.65"
-                />
-                <path
-                  d="M0,52 C90,35 180,62 275,44 C335,32 375,48 400,42 L400,95 L0,95 Z"
-                  fill="#fcf4f0"
-                  fillOpacity="0.9"
-                />
-              </svg>
-            </div>
 
             {/* Registration Footer */}
             <div className="login-card-footer">

@@ -6,6 +6,7 @@ export function HumanApprovalModal({
   isOpen,
   onClose,
   warning,
+  comprehensionMeta = null,
   onApprove,
   onRegenerate,
   loading = false
@@ -25,11 +26,16 @@ export function HumanApprovalModal({
   if (!warning) return null;
 
   const handleApprove = () => {
-    onApprove({
+    const payload = {
       action: isEditing ? 'edit' : 'approve',
       ai_simplified_en: editedEn,
-      ai_simplified_hi: editedHi
-    });
+      ai_simplified_hi: editedHi,
+    };
+    if (comprehensionMeta && !comprehensionMeta.isStale) {
+      if (comprehensionMeta.testId) payload.test_id = comprehensionMeta.testId;
+      if (comprehensionMeta.testIdAfter) payload.test_id_after = comprehensionMeta.testIdAfter;
+    }
+    onApprove(payload);
   };
 
   const handleReject = () => {
@@ -135,10 +141,11 @@ export function HumanApprovalModal({
 
         {/* AREA 3: AI Citizen Message */}
         <div style={{ background: '#ffffff', border: '1px solid var(--color-terracotta-border)', padding: '1rem', borderRadius: '8px', boxShadow: '0 2px 8px rgba(139, 58, 43, 0.08)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem', flexWrap: 'wrap', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               <Sparkles size={16} color="var(--color-terracotta)" />
               <strong style={{ fontSize: '0.9rem', color: 'var(--color-terracotta)' }}>3. Citizen Message (English & Hindi)</strong>
+              <span className="badge badge-minor" style={{ fontSize: '0.68rem' }}>AI-generated, review required</span>
             </div>
             <button
               type="button"
@@ -185,6 +192,46 @@ export function HumanApprovalModal({
             </div>
           </div>
         </div>
+
+        {/* AREA 4: Comprehension Simulator Summary (Display Only) */}
+        {(comprehensionMeta || warning.comprehension_score_before != null) && (
+          <div style={{ background: 'var(--bg-surface-subtle)', border: '1px solid var(--border-medium)', padding: '0.85rem 1rem', borderRadius: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <strong style={{ fontSize: '0.86rem', color: 'var(--color-espresso-dark)' }}>
+                4. Pre-Send Comprehension Check
+              </strong>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: '0.82rem' }}>
+                {(comprehensionMeta?.beforeResult?.score != null || warning.comprehension_score_before != null) && (
+                  <span className="badge badge-standard">
+                    Before: {comprehensionMeta?.beforeResult?.score ?? warning.comprehension_score_before}/100
+                  </span>
+                )}
+                {(comprehensionMeta?.afterResult?.score != null || warning.comprehension_score_after != null) && (
+                  <span className="badge badge-stable">
+                    After Retest: {comprehensionMeta?.afterResult?.score ?? warning.comprehension_score_after}/100
+                  </span>
+                )}
+                {comprehensionMeta?.isStale && (
+                  <span className="badge badge-moderate">Outdated (will not link stale test)</span>
+                )}
+              </div>
+            </div>
+            {(() => {
+              const latestRes = comprehensionMeta?.afterResult || comprehensionMeta?.beforeResult;
+              let risks = latestRes ? (latestRes.personas || []).filter((p) => p.status === 'risk') : [];
+              if (risks.length === 0 && warning.ignored_persona_risks_json) {
+                try { risks = JSON.parse(warning.ignored_persona_risks_json); } catch { risks = []; }
+              }
+              if (risks.length === 0) return null;
+              return (
+                <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  <strong>Unresolved / Ignored Persona Risks ({risks.length}):</strong>{' '}
+                  {risks.map((r) => r.label || r.id).join(', ')}
+                </div>
+              );
+            })()}
+          </div>
+        )}
 
         {/* Feedback / Rejection option */}
         <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: '0.85rem' }}>

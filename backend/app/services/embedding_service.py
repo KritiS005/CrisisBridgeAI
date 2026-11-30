@@ -1,7 +1,9 @@
+import concurrent.futures
 import os
 import re
 import math
 import logging
+import threading
 import numpy as np
 import httpx
 from typing import List, Union, Optional
@@ -12,6 +14,8 @@ logger = logging.getLogger("crisisbridge.rag.embedding")
 # Cache for local sentence-transformers model if available
 _LOCAL_MODEL = None
 _LOCAL_MODEL_ATTEMPTED = False
+_LOCAL_MODEL_FAILED = False
+_LOCAL_MODEL_LOCK = threading.Lock()
 
 class EmbeddingService:
     """
@@ -65,10 +69,11 @@ class EmbeddingService:
             except Exception as e:
                 logger.warning(f"OpenAI embedding failed ({e}), trying next tier...")
 
-        # 3. Try Local Sentence-Transformers
-        local_emb = self._embed_local(text.strip())
-        if local_emb is not None:
-            return self._normalize(local_emb)
+        # 3. Try Local Sentence-Transformers (with configurable timeout; skipped if forced deterministic)
+        if not settings.EMBEDDING_FORCE_DETERMINISTIC:
+            local_emb = self._embed_local(text.strip())
+            if local_emb is not None:
+                return self._normalize(local_emb)
 
         # 4. Deterministic Semantic Vectorizer (Guaranteed 100% resilient)
         return self._embed_deterministic(text.strip())
@@ -113,19 +118,33 @@ class EmbeddingService:
                     return values
         return None
 
+    def _load_local_model_sync(self):
+        from sentence_transformers import SentenceTransformer
+        return SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)
+
     def _embed_local(self, text: str) -> Optional[List[float]]:
-        global _LOCAL_MODEL, _LOCAL_MODEL_ATTEMPTED
-        if not _LOCAL_MODEL_ATTEMPTED:
-            _LOCAL_MODEL_ATTEMPTED = True
-            try:
-                # Only load if local files exist, never hang on download
-                from sentence_transformers import SentenceTransformer
-                _LOCAL_MODEL = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)
-                logger.info("Loaded local SentenceTransformer model: all-MiniLM-L6-v2")
-            except Exception as e:
-                logger.debug(f"Local sentence-transformers offline/uncached ({e}), using deterministic semantic projection.")
-                _LOCAL_MODEL = None
-        
+        global _LOCAL_MODEL, _LOCAL_MODEL_ATTEMPTED, _LOCAL_MODEL_FAILED
+        if settings.EMBEDDING_FORCE_DETERMINISTIC or _LOCAL_MODEL_FAILED:
+            return None
+
+        with _LOCAL_MODEL_LOCK:
+            if not _LOCAL_MODEL_ATTEMPTED:
+                _LOCAL_MODEL_ATTEMPTED = True
+                executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+                future = executor.submit(self._load_local_model_sync)
+                try:
+                    _LOCAL_MODEL = future.result(timeout=settings.EMBEDDING_INIT_TIMEOUT_SECONDS)
+                    logger.info("Loaded local SentenceTransformer model: all-MiniLM-L6-v2")
+                except Exception as e:
+                    logger.warning(
+                        f"Local SentenceTransformer init timed out or failed ({e}); "
+                        "permanently using deterministic TF-IDF embedder for this process."
+                    )
+                    _LOCAL_MODEL = None
+                    _LOCAL_MODEL_FAILED = True
+                finally:
+                    executor.shutdown(wait=False, cancel_futures=True)
+
         if _LOCAL_MODEL is not None:
             try:
                 emb = _LOCAL_MODEL.encode(text, convert_to_numpy=True)

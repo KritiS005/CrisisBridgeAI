@@ -50,7 +50,9 @@ async function request(endpoint, options = {}) {
 
     if (!response.ok) {
       const errorMsg = data?.detail || `HTTP Error ${response.status}: ${response.statusText}`;
-      throw new Error(errorMsg);
+      const err = new Error(errorMsg);
+      err.status = response.status;
+      throw err;
     }
 
     return data;
@@ -79,6 +81,17 @@ export const api = {
   versionWarning: (id, updateData) => request(`/warnings/${id}/version`, { method: 'POST', body: JSON.stringify(updateData) }),
   cancelWarning: (id, reasonData) => request(`/warnings/${id}/cancel`, { method: 'POST', body: JSON.stringify(reasonData) }),
   getWarningTargetingAnalytics: (id) => request(`/warnings/${id}/targeting-analytics`),
+
+  // AI Decision Support
+  testWarningComprehension: (payload) => request('/ai/comprehension-test', { method: 'POST', body: JSON.stringify(payload) }),
+  getSituationBrief: (includeDrill = false) => request(`/ai/situation-brief?include_drill=${includeDrill}`),
+
+  // Quick Intake & Triage (Feature 2)
+  submitQuickIntake: (payload) => request('/reports/intake', { method: 'POST', body: JSON.stringify(payload) }),
+  getMyQuickReports: () => request('/reports/mine'),
+  getMyQuickReportDetail: (id) => request(`/reports/intake/${id}`),
+  getTriageCases: (params = {}) => request(`/triage/cases${buildQueryString(params)}`),
+  updateTriageCase: (id, patchData) => request(`/triage/cases/${id}`, { method: 'PATCH', body: JSON.stringify(patchData) }),
 
   // Zones
   getZones: (warningId) => request(`/zones${warningId ? `?warning_id=${warningId}` : ''}`),

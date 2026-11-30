@@ -305,3 +305,67 @@ npm run build
 
 ## 📄 License
 This project is proprietary and maintained by the CrisisBridge AI Team.
+
+
+---
+
+## 🧠 Decision-Support & Quick Intake Modules (Added)
+
+### 1. Pre-Send Comprehension Simulator (`/api/v1/ai/comprehension-test`)
+- Evaluates draft warning instructions across 5 citizen personas (**Elderly Resident**, **Low-Literacy Reader**, **Non-Hindi Speaker**, **Visually Impaired / Screen Reader**, **First-Time Visitor**) before broadcast.
+- Returns a `0–100` readability score, persona risk reasons, missing-element chips, and a grounded plain-language rewrite.
+- Authorities explicitly **Accept**, **Edit**, or **Ignore** suggestions (nothing auto-applies). Scores and ignored risks are stored server-side via `test_id` / `test_id_after` in `comprehension_tests` and linked on `approve-ai`.
+
+### 2. Quick Intake and Triage (text) (`/triage`)
+- **Citizen Quick Intake (text)** (`POST /api/v1/reports/intake`, `GET /api/v1/reports/mine`, `GET /api/v1/reports/intake/{id}`): Text-based quick help/reporting with configurable emergency notice (`VITE_EMERGENCY_NUMBER`, default `112`), `localStorage` offline queue with idempotent `client_request_id`, and live 4-step status tracker (`Received`, `Triaged`, `Assigned`, `Resolved`).
+- **Authority Triage Console** (`GET /api/v1/triage/cases`, `PATCH /api/v1/triage/cases/{id}`): Urgency-sorted queue, persistent red life-safety banner, `"Needs human review"` lane for low-confidence extractions, clustered Leaflet map, and a 3-column `CaseDrawer` (Raw Input | AI Fields | Editable Final Decision).
+
+### 3. Operational Situation Brief & Drill Mode (`GET /api/v1/ai/situation-brief`)
+- Narrates deterministic metrics computed by `analytics_service` and `triage_cases`. Every number in the LLM narrative is validated against the computed metrics; ungrounded numbers trigger deterministic template fallback.
+- **Drill Mode**: Synthetic drill reports (`is_drill=true`) are excluded from real analytics and the default triage queue unless `include_drill=true` is toggled (displaying a persistent `"DRILL DATA SHOWN"` banner).
+
+### 4. New Environment Variables
+- `GEMINI_MODEL` (default `gemini-2.5-flash`) & `GEMINI_MULTIMODAL_MODEL` *(reserved, not implemented)*
+- `AI_REQUEST_TIMEOUT_SECONDS` (default `20.0`)
+- `COMPREHENSION_RATE_LIMIT_PER_MINUTE` (default `10`)
+- `INTAKE_CONFIDENCE_THRESHOLD` (default `0.65`)
+- `INTAKE_RATE_LIMIT_USER_PER_MINUTE` (default `15`) & `INTAKE_RATE_LIMIT_IP_PER_MINUTE` (default `30`)
+- `INTAKE_MAX_BODY_BYTES` (default `32768`) & `INTAKE_DUPLICATE_SIMILARITY_THRESHOLD` (default `0.78`)
+- `EMBEDDING_INIT_TIMEOUT_SECONDS` (default `5.0`), `EMBEDDING_FORCE_DETERMINISTIC` (default `false`)
+- `TRUSTED_PROXY` (default `false` — `X-Forwarded-For` ignored unless enabled)
+- `VITE_EMERGENCY_NUMBER` (frontend, default `112`)
+
+### 5. Dev Seeding & Evaluation Harness
+- **Seed Patna Demo Data (dev-only):**
+  ```bash
+  python backend/scripts/seed_demo.py --i-know-this-is-dev
+  ```
+- **Run Evaluation Harness (40 warnings + 60 EN/HI/Hinglish reports):**
+  ```bash
+  python backend/eval/run_eval.py
+  ```
+  Writes `backend/eval/EVAL_REPORT.md` with a clear split between the **development set** (synthetic, AI-authored) and the **held-out set** (`backend/eval/heldout_reports.json`, user-provided).
+  Latest **development set, deterministic fallback, not a real-world estimate** results (before $\to$ after Step 6.5 heuristic fixes):
+  - **Life-Safety Recall / Precision (dev set, deterministic fallback, not a real-world estimate):** `100.0%` / `100.0%` (note: tuned on the development set; held-out set not yet provided)
+  - **Need Type Accuracy (dev set, deterministic fallback, not a real-world estimate):** `68.3%` $\to$ `81.7%`
+  - **Urgency Accuracy (dev set, deterministic fallback, not a real-world estimate):** `75.0%` $\to$ `88.3%`
+  - **Comprehension Flag Agreement (dev set, deterministic fallback, not a real-world estimate):** `88.1%` (`missing_place` `67.5%`) $\to$ `93.8%` (`missing_place` `90.0%`)
+  - **Live Model Latency:** `not measured` (no `GEMINI_API_KEY` set)
+
+---
+
+## 🛡️ Responsible AI & Safety Guardrails
+- **Human-in-the-Loop Approval:** AI outputs are labeled `"AI-generated, review required"` and never published or finalized without explicit authority action.
+- **Grounding & Anti-Hallucination:** Rewrites reject any phone number, shelter, or address not present in the original warning, `Resource` DB, or SOPs. Situation briefs reject any number not present in computed metrics.
+- **Deterministic Life-Safety Escalation:** Life-safety keywords (EN/HI/Hinglish, with clause-level negation & help-seeking rules) run *before* and independently of LLMs, persisting and broadcasting immediately even if the LLM or embedder fails. **Limitations: the life-safety scanner is a safety net, not a replacement for a human monitoring the console.**
+- **PII Redaction & Prompt-Injection Defense:** Personal phone numbers and emails are masked (`[REDACTED_PHONE]`, `[REDACTED_EMAIL]`), and prompt-injection directives are stripped before external LLM calls.
+- **Immutable Audit Trail & Fallbacks:** All AI calls, scores, models, SHA-256 input hashes, and authority overrides are logged in `audit_logs`. When no API key is set or an LLM call fails/times out, every feature degrades gracefully to deterministic engines.
+- **Known Limitations:** Development datasets are synthetic and AI-authored; deterministic `need_type` (`68.3%` initial / `81.7%` post-fix on dev set), Hinglish handling, and `missing_place` heuristics have limited generalization without a live LLM or held-out evaluation; rate limiters are in-memory per worker process (use Redis for multi-worker deployments).
+
+---
+
+## 🔭 Future Work
+- **Voice and photo intake:** Needs a new multipart upload endpoint, file-signature (magic-byte) validation, EXIF location stripping, and authenticated media serving.
+- **Multi-worker rate limiting:** Move per-user and per-IP rate limiters from in-memory to Redis.
+- **Real SMS/WhatsApp delivery:** Replace simulated external broadcast channels with live gateway integrations.
+- **Larger human-labeled evaluation set:** Expand and evaluate against real-world/held-out disaster reports (`backend/eval/heldout_reports.json`).

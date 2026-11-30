@@ -37,18 +37,27 @@ class ConnectionManager:
                     logger.warning(f"Failed to send to user {user_id}: {e}")
                     self.disconnect(conn)
 
-    async def broadcast(self, event_type: str, data: Dict[str, Any], target_role: Optional[str] = None):
+    async def broadcast(
+        self,
+        event_type: str,
+        data: Dict[str, Any],
+        target_role: Optional[str] = None,
+        target_roles: Optional[List[str]] = None,
+    ):
         """
-        Broadcasts a JSON message payload to connected clients, optionally filtered by role.
+        Broadcasts a JSON message payload to connected clients, optionally filtered by role(s).
+        When target_role or target_roles is specified, unauthenticated or non-matching connections are excluded.
         """
         message = json.dumps({
             "type": event_type,
             "data": data
         })
+        allowed_roles = set(target_roles) if target_roles else ({target_role} if target_role else None)
         disconnected_clients = []
         for connection in list(self.active_connections):
             meta = self.connection_meta.get(connection, {})
-            if target_role and meta.get("role") and meta.get("role") != target_role:
+            conn_role = meta.get("role")
+            if allowed_roles is not None and conn_role not in allowed_roles:
                 continue
             try:
                 await connection.send_text(message)

@@ -11,6 +11,8 @@ from backend.app.models.resource import Resource
 from backend.app.models.audit_log import AuditLog
 from backend.app.models.system_config import SystemConfig
 from backend.app.models.incident_report import IncidentReport, IncidentReportEvent
+from backend.app.models.comprehension_test import ComprehensionTest
+from backend.app.models.intake_triage import IntakeReport, TriageCase
 
 __all__ = [
     "User",
@@ -26,6 +28,9 @@ __all__ = [
     "AuditLog",
     "SystemConfig",
     "IncidentReport",
-    "IncidentReportEvent"
+    "IncidentReportEvent",
+    "ComprehensionTest",
+    "IntakeReport",
+    "TriageCase",
 ]
 

@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { MapContainer, TileLayer, Polygon, Marker, Popup, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, LayersControl, Polygon, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { Badge } from '../common/Badge';
 
@@ -36,7 +36,7 @@ function MapBoundsAdjuster({ zones, targetAreas, center }) {
 
   useEffect(() => {
     const bounds = [];
-    
+
     // Check target areas
     if (targetAreas && targetAreas.length > 0) {
       targetAreas.forEach((ta) => {
@@ -46,7 +46,7 @@ function MapBoundsAdjuster({ zones, targetAreas, center }) {
             if (geo.coordinates && geo.coordinates[0]) {
               geo.coordinates[0].forEach(([lng, lat]) => bounds.push([lat, lng]));
             }
-          } catch (e) {}
+          } catch (e) { }
         } else if (ta.center_lat && ta.center_lng) {
           bounds.push([ta.center_lat, ta.center_lng]);
         }
@@ -62,7 +62,7 @@ function MapBoundsAdjuster({ zones, targetAreas, center }) {
             if (geo.coordinates && geo.coordinates[0]) {
               geo.coordinates[0].forEach(([lng, lat]) => bounds.push([lat, lng]));
             }
-          } catch (e) {}
+          } catch (e) { }
         } else if (z.center_lat && z.center_lng) {
           bounds.push([z.center_lat, z.center_lng]);
         }
@@ -154,13 +154,33 @@ export function DisasterMap({
       <MapContainer
         center={center}
         zoom={zoom}
+        maxZoom={19}
         style={{ width: '100%', height: '100%' }}
-        scrollWheelZoom={false}
+        scrollWheelZoom={true}
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        <LayersControl position="topright">
+          <LayersControl.BaseLayer checked name="Detailed Street Map">
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              maxZoom={19}
+            />
+          </LayersControl.BaseLayer>
+          <LayersControl.BaseLayer name="Satellite Imagery">
+            <TileLayer
+              attribution='Tiles &copy; Esri'
+              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+              maxZoom={19}
+            />
+          </LayersControl.BaseLayer>
+          <LayersControl.BaseLayer name="Humanitarian Detail">
+            <TileLayer
+              attribution='&copy; OpenStreetMap France'
+              url="https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png"
+              maxZoom={19}
+            />
+          </LayersControl.BaseLayer>
+        </LayersControl>
 
         <MapBoundsAdjuster zones={zones} targetAreas={targetAreas} center={center} />
         <MapResizeHandler />

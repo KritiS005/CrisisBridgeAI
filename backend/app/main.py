@@ -18,7 +18,9 @@ from backend.app.routers import (
     admin,
     notifications,
     incidents,
-    ws
+    ws,
+    ai_tools,
+    triage
 )
 
 # Configure logging
@@ -71,10 +73,12 @@ app.include_router(assistance.router, prefix=api_v1)
 app.include_router(verification.router, prefix=api_v1)
 app.include_router(resources.router, prefix=api_v1)
 app.include_router(analytics.router, prefix=api_v1)
+app.include_router(triage.router, prefix=api_v1)
 app.include_router(reports.router, prefix=api_v1)
 app.include_router(admin.router, prefix=api_v1)
 app.include_router(notifications.router, prefix=api_v1)
 app.include_router(incidents.router, prefix=api_v1)
+app.include_router(ai_tools.router, prefix=api_v1)
 app.include_router(ws.router)
 
 @app.get("/")

@@ -96,12 +96,15 @@ def run_safe_migrations():
                     except Exception:
                         pass
 
-        # Warning RAG columns
+        # Warning RAG & Comprehension columns
         warning_rag_columns = [
             ("rag_sources_json", "TEXT"),
             ("rag_grounding_score", "VARCHAR(50)"),
             ("rag_query_used", "TEXT"),
-            ("rag_status", "VARCHAR(50) DEFAULT 'Grounded'")
+            ("rag_status", "VARCHAR(50) DEFAULT 'Grounded'"),
+            ("comprehension_score_before", "INTEGER"),
+            ("comprehension_score_after", "INTEGER"),
+            ("ignored_persona_risks_json", "TEXT"),
         ]
         for col_name, col_type in warning_rag_columns:
             try:
@@ -143,5 +146,68 @@ def run_safe_migrations():
                 except Exception:
                     pass
     
+        # Ensure comprehension_tests table exists
+        try:
+            conn.execute(text("SELECT id FROM comprehension_tests LIMIT 1"))
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            try:
+                from backend.app.models.comprehension_test import ComprehensionTest
+                ComprehensionTest.__table__.create(bind=conn, checkfirst=True)
+                conn.commit()
+                logger.info("Safely created table 'comprehension_tests'")
+            except Exception as table_err:
+                logger.warning(f"Could not create table 'comprehension_tests': {table_err}")
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+    
+        # Ensure intake_reports and triage_cases tables exist
+        for table_label, model_import in [
+            ("intake_reports", "IntakeReport"),
+            ("triage_cases", "TriageCase"),
+        ]:
+            try:
+                conn.execute(text(f"SELECT id FROM {table_label} LIMIT 1"))
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                try:
+                    import backend.app.models.intake_triage as intake_mod
+                    getattr(intake_mod, model_import).__table__.create(bind=conn, checkfirst=True)
+                    conn.commit()
+                    logger.info(f"Safely created table '{table_label}'")
+                except Exception as table_err:
+                    logger.warning(f"Could not create table '{table_label}': {table_err}")
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+
+        # Ensure client_request_id column exists on intake_reports
+        try:
+            conn.execute(text("SELECT client_request_id FROM intake_reports LIMIT 1"))
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            try:
+                conn.execute(text("ALTER TABLE intake_reports ADD COLUMN client_request_id VARCHAR(64)"))
+                conn.commit()
+                logger.info("Safely added column 'client_request_id' to table 'intake_reports'")
+            except Exception as col_err:
+                logger.warning(f"Could not add 'client_request_id' to intake_reports: {col_err}")
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+
     logger.info("Safe additive migrations complete.")
 

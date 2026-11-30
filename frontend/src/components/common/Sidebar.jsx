@@ -117,6 +117,7 @@ export function Sidebar({ isOpen, onClose }) {
       return [
         { name: 'Citizen Portal',      path: '/citizen',       icon: <Radio size={18} /> },
         { name: 'Authority Dashboard', path: '/authority',     icon: <Shield size={18} /> },
+        { name: 'Triage Console',      path: '/triage',        icon: <Radio size={18} /> },
         { name: 'Create Warning',      path: '/authority/warnings/create', icon: <PlusCircle size={18} /> },
         { name: 'Verify Information',  path: '/verification',  icon: <CheckCircle size={18} /> },
         { name: 'Emergency Resources', path: '/resources',     icon: <MapPin size={18} /> },
@@ -134,6 +135,7 @@ export function Sidebar({ isOpen, onClose }) {
     if (user.role === 'administrator') {
       return [
         { name: 'Authority Dashboard', path: '/authority',     icon: <Shield size={18} /> },
+        { name: 'Triage Console',      path: '/triage',        icon: <Radio size={18} /> },
         { name: 'Create Warning',      path: '/authority/warnings/create', icon: <PlusCircle size={18} /> },
         { name: 'Admin Dashboard',     path: '/admin',         icon: <Settings size={18} /> },
         { name: 'Verify Information',  path: '/verification',  icon: <CheckCircle size={18} /> },
@@ -144,6 +146,7 @@ export function Sidebar({ isOpen, onClose }) {
     // Default Authority
     return [
       { name: 'Authority Dashboard', path: '/authority',     icon: <Shield size={18} /> },
+      { name: 'Triage Console',      path: '/triage',        icon: <Radio size={18} /> },
       { name: 'Create Warning',      path: '/authority/warnings/create', icon: <PlusCircle size={18} /> },
       { name: 'Verify Information',  path: '/verification',  icon: <CheckCircle size={18} /> },
       { name: 'Emergency Resources', path: '/resources',     icon: <MapPin size={18} /> },

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { MapContainer, TileLayer, Polygon, Circle, Marker, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, LayersControl, Polygon, Circle, Marker, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
+import { ComprehensionSimulator } from './ComprehensionSimulator';
 import {
   AlertTriangle,
   Sparkles,
@@ -100,6 +101,7 @@ export function WarningCreator({ onWarningCreated, onCancel }) {
   const { addToast } = useNotification();
   const [loading, setLoading] = useState(false);
   const [currentStep, setCurrentStep] = useState(1); // 1: Disaster Info, 2: Geographic Target, 3: Confirmation Review
+  const [comprehensionMeta, setComprehensionMeta] = useState(null);
 
   const [formData, setFormData] = useState({
     disaster_type: 'Flood',
@@ -322,7 +324,7 @@ export function WarningCreator({ onWarningCreated, onCancel }) {
       const created = await api.createWarning(payload);
       addToast(`Disaster Warning #${created.identifier} created with ${targetAreas.length} target area(s).`, 'success');
       if (onWarningCreated) {
-        onWarningCreated(created);
+        onWarningCreated(created, comprehensionMeta);
       }
     } catch (err) {
       addToast(err.message || 'Failed to create disaster warning.', 'danger');
@@ -566,6 +568,15 @@ export function WarningCreator({ onWarningCreated, onCancel }) {
             <span className="form-hint">
               Enter official safety instructions. These will be prepared in clear English and Hindi for citizens.
             </span>
+            <ComprehensionSimulator
+              warningText={formData.recommended_instructions}
+              language="en"
+              affectedRegion={formData.area_name}
+              disasterType={formData.disaster_type}
+              warningTitle={formData.title}
+              onApplyDraft={(newText) => setFormData((prev) => ({ ...prev, recommended_instructions: newText }))}
+              onMetaChange={setComprehensionMeta}
+            />
           </div>
 
           {/* Issuing Authority */}
@@ -793,13 +804,33 @@ export function WarningCreator({ onWarningCreated, onCancel }) {
             <MapContainer
               center={mapCenter}
               zoom={mapZoom}
+              maxZoom={19}
               style={{ width: '100%', height: '100%' }}
-              scrollWheelZoom={false}
+              scrollWheelZoom={true}
             >
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
+              <LayersControl position="topright">
+                <LayersControl.BaseLayer checked name="Detailed Street Map">
+                  <TileLayer
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    maxZoom={19}
+                  />
+                </LayersControl.BaseLayer>
+                <LayersControl.BaseLayer name="Satellite Imagery">
+                  <TileLayer
+                    attribution='Tiles &copy; Esri'
+                    url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                    maxZoom={19}
+                  />
+                </LayersControl.BaseLayer>
+                <LayersControl.BaseLayer name="Humanitarian Detail">
+                  <TileLayer
+                    attribution='&copy; OpenStreetMap France'
+                    url="https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png"
+                    maxZoom={19}
+                  />
+                </LayersControl.BaseLayer>
+              </LayersControl>
               <MapResizer />
               <MapCenterController center={mapCenter} zoom={mapZoom} />
 

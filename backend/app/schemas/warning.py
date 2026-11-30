@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 from backend.app.schemas.zone import ResponseZoneOut
@@ -83,10 +83,14 @@ class WarningCancellationRequest(BaseModel):
     cancellation_reason: str
 
 class AIApprovalAction(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     action: str  # approve, reject, edit, regenerate
     ai_simplified_en: Optional[str] = None
     ai_simplified_hi: Optional[str] = None
     feedback_notes: Optional[str] = None
+    test_id: Optional[int] = None
+    test_id_after: Optional[int] = None
 
 class WarningOut(WarningBase):
     id: int
@@ -111,6 +115,9 @@ class WarningOut(WarningBase):
     rag_grounding_score: Optional[str] = None
     rag_query_used: Optional[str] = None
     rag_status: Optional[str] = "Grounded"
+    comprehension_score_before: Optional[int] = None
+    comprehension_score_after: Optional[int] = None
+    ignored_persona_risks_json: Optional[str] = None
 
     class Config:
         from_attributes = True

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNotification } from '../context/NotificationContext';
 import { useWebSocket } from '../context/WebSocketContext';
 import { ActiveWarningCard } from '../components/citizen/ActiveWarningCard';
+import { QuickIntakeForm } from '../components/citizen/QuickIntakeForm';
 import { LocationPicker } from '../components/common/LocationPicker';
 import { Modal } from '../components/common/Modal';
 import { BackButton } from '../components/common/BackButton';
@@ -35,6 +36,7 @@ export function CitizenDashboard() {
   const [myAssistanceRequests, setMyAssistanceRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [respondingState, setRespondingState] = useState({});
+  const [quickIntakeMode, setQuickIntakeMode] = useState(null); // null | 'help' | 'report'
 
   useEffect(() => {
     if (location.state?.roleNotice) {
@@ -291,6 +293,48 @@ export function CitizenDashboard() {
 
       {/* ── Main Body Content: warning section begins directly below hero container ── */}
       <div className="citizen-portal-body">
+        {/* Quick Help & Incident Intake Actions */}
+        <section style={{ marginBottom: '1.25rem' }} aria-label="Quick Emergency Actions">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
+            <button
+              type="button"
+              id="btn-citizen-need-help"
+              className="btn btn-primary cb-touch-target"
+              onClick={() => setQuickIntakeMode((m) => (m === 'help' ? null : 'help'))}
+              style={{ padding: '0.9rem 1.25rem', fontSize: '1rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+            >
+              <HeartPulse size={20} aria-hidden="true" />
+              <span>I need help</span>
+            </button>
+            <button
+              type="button"
+              id="btn-citizen-report-something"
+              className="btn btn-outline cb-touch-target"
+              onClick={() => setQuickIntakeMode((m) => (m === 'report' ? null : 'report'))}
+              style={{ padding: '0.9rem 1.25rem', fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: '#ffffff' }}
+            >
+              <AlertTriangle size={20} color="var(--color-terracotta)" aria-hidden="true" />
+              <span>Report something</span>
+            </button>
+          </div>
+
+          <div style={{ marginTop: '0.5rem', display: 'flex', justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm cb-touch-target"
+              onClick={() => navigate('/reports')}
+              style={{ fontSize: '0.8rem' }}
+            >
+              Open Detailed Incident Form (/reports)
+            </button>
+          </div>
+
+          {quickIntakeMode && (
+            <div style={{ marginTop: '0.9rem' }}>
+              <QuickIntakeForm initialMode={quickIntakeMode} />
+            </div>
+          )}
+        </section>
 
         {/* Location Not Configured Notice */}
         {!hasLocation && (

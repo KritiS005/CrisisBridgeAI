@@ -9,6 +9,7 @@ import { SituationMatrix } from '../components/authority/SituationMatrix';
 import { GapDetectionAlerts } from '../components/authority/GapDetectionAlerts';
 import { AssistanceTriageTable } from '../components/authority/AssistanceTriageTable';
 import { HumanApprovalModal } from '../components/authority/HumanApprovalModal';
+import { SituationBriefCard } from '../components/authority/SituationBriefCard';
 import { BackButton } from '../components/common/BackButton';
 import { EmptyState } from '../components/common/EmptyState';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
@@ -301,6 +302,9 @@ export function AuthorityDashboard() {
           )}
         </div>
       </section>
+
+      {/* ── AI Situation Brief & Drill Mode Card ── */}
+      <SituationBriefCard />
 
       {/* ── Urgent Gap Alerts Section ── */}
       {healthMatrix?.active_gap_alerts && healthMatrix.active_gap_alerts.length > 0 && (

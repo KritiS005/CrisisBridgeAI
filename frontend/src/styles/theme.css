@@ -115,3 +115,35 @@
   --header-height: 70px;
   --sidebar-width: 280px;
 }
+
+
+/* ==========================================================================
+   Dark Mode Theme Tokens (prefers-color-scheme + manual [data-theme="dark"])
+   ========================================================================== */
+[data-theme="dark"] {
+  --color-espresso-dark: #f5efe8;
+  --color-espresso-base: #e7ddd2;
+  --color-warm-brown: #c8b9aa;
+  --color-taupe-muted: #a69688;
+
+  --bg-page: #18120f;
+  --bg-page-alt: #211915;
+  --bg-surface-card: #241c18;
+  --bg-surface-subtle: #2c221d;
+  --bg-surface-glass: rgba(36, 28, 24, 0.94);
+  --bg-surface-glass-hover: #2c221d;
+  --bg-surface-input: #1e1714;
+  --bg-surface-alt: #332722;
+  --bg-surface-solid: #241c18;
+
+  --border-light: #3b2d26;
+  --border-medium: #4b3a32;
+  --border-strong: #634d42;
+
+  --text-main: #f5efe8;
+  --text-secondary: #d4c6b8;
+  --text-muted: #a69688;
+
+  --gradient-card: linear-gradient(180deg, #241c18 0%, #1f1814 100%);
+  --color-terracotta-light: rgba(139, 58, 43, 0.22);
+}

@@ -10,11 +10,13 @@ export function CreateWarningPage() {
   const navigate = useNavigate();
   const { addToast } = useNotification();
   const [createdWarning, setCreatedWarning] = useState(null);
+  const [comprehensionMeta, setComprehensionMeta] = useState(null);
   const [isApprovalOpen, setIsApprovalOpen] = useState(false);
   const [modalLoading, setModalLoading] = useState(false);
 
-  const handleWarningCreated = (newWarning) => {
+  const handleWarningCreated = (newWarning, compMeta = null) => {
     setCreatedWarning(newWarning);
+    setComprehensionMeta(compMeta);
     setIsApprovalOpen(true);
   };
 
@@ -90,6 +92,7 @@ export function CreateWarningPage() {
           isOpen={isApprovalOpen}
           onClose={handleModalClose}
           warning={createdWarning}
+          comprehensionMeta={comprehensionMeta}
           onApprove={handleApproveAIMessage}
           onRegenerate={handleRegenerateAI}
           loading={modalLoading}
