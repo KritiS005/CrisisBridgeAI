@@ -143,15 +143,19 @@ export function ActiveWarningCard({
     || (messageLanguage === 'hi' ? warning.ai_simplified_hi : warning.ai_simplified_en)
     || warning.recommended_instructions;
 
-  // Read-aloud text: use backend's read_aloud_text if available (already clean)
-  const readAloudText = instructionData?.language === messageLanguage
-    ? instructionData.read_aloud_text
-    : localizedWarningText;
-
   // Display title
   const displayTitle = language === 'hi'
     ? `${warning.area_name} में ${warning.disaster_type === 'Flood' ? 'बाढ़' : warning.disaster_type} चेतावनी (${warning.severity} स्तर)`
     : warning.title;
+
+  // Read-aloud text: includes approved visible title, severity, area, and safety instructions
+  const bodyForSpeech = (instructionData?.language === messageLanguage
+    ? instructionData.read_aloud_text
+    : localizedWarningText) || warning.recommended_instructions || '';
+  const headerForSpeech = messageLanguage === 'hi'
+    ? `${displayTitle}. गंभीरता: ${warning.severity}. प्रभावित क्षेत्र: ${warning.area_name}.`
+    : `${displayTitle}. Severity: ${warning.severity}. Affected area: ${warning.area_name}.`;
+  const readAloudText = [headerForSpeech, bodyForSpeech].filter(Boolean).join(' ');
 
   const displayDisasterType = language === 'hi'
     ? (warning.disaster_type === 'Flood' ? 'बाढ़ (Flood)' : `${warning.disaster_type}`)

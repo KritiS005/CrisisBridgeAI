@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
 import { useWebSocket } from '../../context/WebSocketContext';
 import { LocationPicker } from '../common/LocationPicker';
+import { VoiceRecorderControl } from './VoiceRecorderControl';
 import {
   PhoneCall,
   Send,
@@ -258,9 +259,27 @@ export function QuickIntakeForm({ initialMode = 'help' }) {
 
       {/* Quick Intake Form */}
       <form onSubmit={handleSubmit} className="card" style={{ padding: '1.25rem' }} aria-label="Quick help or incident intake form">
-        <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--color-espresso-dark)', margin: '0 0 0.75rem 0' }}>
-          {initialMode === 'help' ? 'Tell us what help you need' : 'Report what you see'}
+        <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--color-espresso-dark)', margin: '0 0 0.35rem 0' }}>
+          {initialMode === 'report' ? 'Report what you see' : 'Tell us what help you need'}
         </h3>
+        <p style={{ margin: '0 0 0.85rem 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+          Submitted requests go directly to the <strong>Authority Triage Console</strong> for review. Speak or type, then review your text before sending.
+        </p>
+
+        <div className="form-group">
+          <label className="form-label">
+            Voice Input (Optional)
+          </label>
+          <VoiceRecorderControl
+            compact
+            autoFocusButton={initialMode === 'voice'}
+            buttonLabel="Record Voice Message"
+            onTranscript={(transcript) => {
+              setText((prev) => (prev.trim() ? `${prev.trim()}\n${transcript}` : transcript));
+              setErrorMsg(null);
+            }}
+          />
+        </div>
 
         <div className="form-group">
           <label className="form-label" htmlFor="quick-intake-language">

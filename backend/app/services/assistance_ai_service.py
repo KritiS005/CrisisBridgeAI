@@ -282,10 +282,10 @@ Output strictly valid JSON with this exact schema:
   "detected_language": "hi" | "en" | "mixed"
 }}
 """
-            async with httpx.AsyncClient(timeout=15.0) as client:
+            async with httpx.AsyncClient(timeout=settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
                 url = (
                     "https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"gemini-1.5-flash:generateContent?key={settings.GEMINI_API_KEY}"
+                    f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
                 )
                 payload = {
                     "contents": [{"parts": [{"text": prompt}]}],
@@ -346,8 +346,9 @@ Output strictly valid JSON with this exact schema:
 
 async def transcribe_audio_file(file_bytes: bytes, content_type: str, filename: str) -> Dict[str, Any]:
     """
-    Transcribes emergency voice audio using Gemini or OpenAI Whisper.
-    Supports Hindi, English, and mixed Hindi-English speech.
+    Transcribes emergency voice audio using the configured Gemini model.
+    Supports Hindi, English, and mixed Hindi-English speech without translation.
+    Never stores or logs raw audio or transcripts.
     """
     if not file_bytes or len(file_bytes) < 100:
         return {
@@ -355,100 +356,95 @@ async def transcribe_audio_file(file_bytes: bytes, content_type: str, filename: 
             "detected_language": "en",
             "provider": "None",
             "success": False,
-            "error": "Audio recording is empty or too short. Please speak clearly into the microphone."
+            "error": "Audio recording is empty or silent. Please speak clearly into the microphone or type your message."
         }
 
-    # ── 1. Try Gemini Audio Understanding ─────────────────────────────────────
-    if settings.GEMINI_API_KEY:
-        try:
-            b64_audio = base64.b64encode(file_bytes).decode("utf-8")
-            # Map content type
-            mime_type = content_type or "audio/webm"
-            if "webm" in mime_type:
-                mime_type = "audio/webm"
-            elif "wav" in mime_type:
-                mime_type = "audio/wav"
-            elif "mp4" in mime_type or "m4a" in mime_type:
-                mime_type = "audio/mp4"
-            elif "ogg" in mime_type:
-                mime_type = "audio/ogg"
-            elif "mp3" in mime_type or "mpeg" in mime_type:
-                mime_type = "audio/mp3"
+    if not settings.GEMINI_API_KEY:
+        return {
+            "transcript": "",
+            "detected_language": "en",
+            "provider": "Unavailable",
+            "success": False,
+            "error": "Voice transcription requires GEMINI_API_KEY to be configured on the backend. Please type your message instead."
+        }
 
-            prompt = (
-                "Please transcribe the spoken words in this emergency audio recording verbatim. "
-                "The speaker may be speaking in Hindi, English, or code-mixed Hindi-English (Hinglish). "
-                "Preserve all words, numbers, landmarks, and names exactly as spoken in their original script/spelling. "
-                "Do NOT translate or summarize. Return only the transcription text, nothing else."
+    try:
+        b64_audio = base64.b64encode(file_bytes).decode("utf-8")
+        mime_type = (content_type or "audio/webm").split(";")[0].strip().lower()
+        if "webm" in mime_type:
+            mime_type = "audio/webm"
+        elif "wav" in mime_type:
+            mime_type = "audio/wav"
+        elif "mp4" in mime_type or "m4a" in mime_type:
+            mime_type = "audio/mp4"
+        elif "ogg" in mime_type:
+            mime_type = "audio/ogg"
+        elif "mp3" in mime_type or "mpeg" in mime_type:
+            mime_type = "audio/mp3"
+
+        prompt = (
+            "Please transcribe the spoken words in this emergency audio recording verbatim. "
+            "The speaker may be speaking in Hindi, English, or code-mixed Hindi-English (Hinglish). "
+            "Preserve all words, numbers, landmarks, and names exactly as spoken in their original script/spelling. "
+            "Do NOT translate, summarize, or invent any words. Return only the transcription text, nothing else."
+        )
+
+        async with httpx.AsyncClient(timeout=settings.AI_REQUEST_TIMEOUT_SECONDS) as client:
+            url = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
             )
-
-            async with httpx.AsyncClient(timeout=25.0) as client:
-                url = (
-                    "https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"gemini-1.5-flash:generateContent?key={settings.GEMINI_API_KEY}"
-                )
-                payload = {
-                    "contents": [{
-                        "parts": [
-                            {"text": prompt},
-                            {
-                                "inline_data": {
-                                    "mime_type": mime_type,
-                                    "data": b64_audio
-                                }
+            payload = {
+                "contents": [{
+                    "parts": [
+                        {"text": prompt},
+                        {
+                            "inline_data": {
+                                "mime_type": mime_type,
+                                "data": b64_audio
                             }
-                        ]
-                    }],
-                    "generationConfig": {"temperature": 0.0}
-                }
-                res = await client.post(url, json=payload)
-                if res.status_code == 200:
-                    data = res.json()
-                    transcript = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    lang = detect_language(transcript)
-                    logger.info("Successfully transcribed audio with Gemini.")
+                        }
+                    ]
+                }],
+                "generationConfig": {"temperature": 0.0}
+            }
+            res = await client.post(url, json=payload)
+            if res.status_code == 200:
+                data = res.json()
+                candidates = data.get("candidates") or []
+                parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+                transcript = (parts[0].get("text") or "").strip() if parts else ""
+                if not transcript:
                     return {
-                        "transcript": transcript,
-                        "detected_language": lang,
-                        "provider": "Gemini 1.5 Flash Audio",
-                        "success": True,
-                        "error": None
+                        "transcript": "",
+                        "detected_language": "en",
+                        "provider": f"Gemini ({settings.GEMINI_MODEL})",
+                        "success": False,
+                        "error": "No speech was detected in the recording. Please try speaking again or type your message."
                     }
-        except Exception as e:
-            logger.warning(f"Gemini audio transcription failed: {e}")
-
-    # ── 2. Try OpenAI Whisper ─────────────────────────────────────────────────
-    if settings.OPENAI_API_KEY:
-        try:
-            async with httpx.AsyncClient(timeout=25.0) as client:
-                url = "https://api.openai.com/v1/audio/transcriptions"
-                headers = {"Authorization": f"Bearer {settings.OPENAI_API_KEY}"}
-                files = {"file": (filename or "recording.webm", file_bytes, content_type or "audio/webm")}
-                data = {
-                    "model": "whisper-1",
-                    "prompt": "Emergency assistance request, Hindi, English, Bihar, flood, rescue, Patna, relief."
+                lang = detect_language(transcript)
+                logger.info("Successfully transcribed audio with configured Gemini model.")
+                return {
+                    "transcript": transcript,
+                    "detected_language": lang,
+                    "provider": f"Gemini ({settings.GEMINI_MODEL})",
+                    "success": True,
+                    "error": None
                 }
-                res = await client.post(url, headers=headers, files=files, data=data)
-                if res.status_code == 200:
-                    res_data = res.json()
-                    transcript = res_data.get("text", "").strip()
-                    lang = detect_language(transcript)
-                    logger.info("Successfully transcribed audio with OpenAI Whisper.")
-                    return {
-                        "transcript": transcript,
-                        "detected_language": lang,
-                        "provider": "OpenAI Whisper",
-                        "success": True,
-                        "error": None
-                    }
-        except Exception as e:
-            logger.warning(f"OpenAI Whisper transcription failed: {e}")
-
-    # If neither key is configured or both calls failed
-    return {
-        "transcript": "",
-        "detected_language": "en",
-        "provider": "Unavailable",
-        "success": False,
-        "error": "Server transcription service requires GEMINI_API_KEY or OPENAI_API_KEY. You can speak using the browser speech recognizer or type your emergency description directly."
-    }
+            logger.warning(f"Gemini audio transcription returned HTTP {res.status_code}")
+            return {
+                "transcript": "",
+                "detected_language": "en",
+                "provider": f"Gemini ({settings.GEMINI_MODEL})",
+                "success": False,
+                "error": f"Voice transcription failed (service returned {res.status_code}). You can retry or type your message directly."
+            }
+    except Exception as e:
+        logger.warning(f"Gemini audio transcription failed: {type(e).__name__}")
+        return {
+            "transcript": "",
+            "detected_language": "en",
+            "provider": f"Gemini ({settings.GEMINI_MODEL})",
+            "success": False,
+            "error": "Voice transcription failed or timed out. You can retry or type your message directly."
+        }

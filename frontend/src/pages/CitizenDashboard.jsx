@@ -23,7 +23,8 @@ import {
   CheckCircle2,
   Truck,
   Clock,
-  Radio
+  Radio,
+  Mic
 } from 'lucide-react';
 
 export function CitizenDashboard() {
@@ -316,6 +317,16 @@ export function CitizenDashboard() {
             >
               <AlertTriangle size={20} color="var(--color-terracotta)" aria-hidden="true" />
               <span>Report something</span>
+            </button>
+            <button
+              type="button"
+              id="btn-citizen-voice-help"
+              className="btn btn-outline cb-touch-target"
+              onClick={() => setQuickIntakeMode((m) => (m === 'voice' ? null : 'voice'))}
+              style={{ padding: '0.9rem 1.25rem', fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: '#ffffff', borderColor: 'var(--color-terracotta)' }}
+            >
+              <Mic size={20} color="var(--color-terracotta)" aria-hidden="true" />
+              <span>Speak / Voice Help</span>
             </button>
           </div>
 

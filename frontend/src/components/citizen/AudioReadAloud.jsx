@@ -1,190 +1,406 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Volume2, Play, Square } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
+import { Volume2, Play, Pause, Square, AlertTriangle } from 'lucide-react';
+import { STOP_SPEECH_EVENT, stopAllSpeechPlayback } from '../../utils/audioCoordinator';
+
+const MAX_CHUNK_CHARS = 180;
 
 /**
- * AudioReadAloud — plays the complete warning text using the browser's
- * Web Speech API.  Supports Hindi (hi-IN) and English (en-US/en-IN).
- *
- * Key behaviours:
- * - Cancels any ongoing speech before starting a new one (no overlaps)
- * - Picks the best available voice for the target locale
- * - Sanitises emojis, markdown bullets, header labels before speaking
- * - Gracefully degrades: returns null if speechSynthesis unsupported
- * - Handles browser bug: Chrome sometimes pauses TTS after ~15 s;
- *   we resume it automatically every 10 s while speaking.
+ * Splits cleaned speech text into ordered sentence/clause chunks <= MAX_CHUNK_CHARS
+ * so long warnings play reliably to the end without skipping or repeating parts.
  */
-export function AudioReadAloud({ text, language = 'en' }) {
-  const [isSpeaking, setIsSpeaking]   = useState(false);
-  const [supported, setSupported]     = useState(false);
-  const [voiceReady, setVoiceReady]   = useState(false);
-  const resumeInterval                = useRef(null);
-  const utteranceRef                  = useRef(null);
+export function splitSpeechChunks(cleanText, maxLen = MAX_CHUNK_CHARS) {
+  if (!cleanText) return [];
+  const sentences = cleanText
+    .split(/(?<=[.!?।])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-  // ── Support detection ──────────────────────────────────────────────────────
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      setSupported(true);
-      // Chrome loads voices asynchronously
-      const loadVoices = () => setVoiceReady(true);
-      if (window.speechSynthesis.getVoices().length > 0) {
-        setVoiceReady(true);
+  const chunks = [];
+  for (const sentence of sentences) {
+    if (sentence.length <= maxLen) {
+      chunks.push(sentence);
+      continue;
+    }
+    // Split oversized sentences on commas/spaces without dropping words
+    const words = sentence.split(/\s+/);
+    let current = '';
+    for (const w of words) {
+      if (!current) {
+        current = w;
+      } else if (current.length + 1 + w.length <= maxLen) {
+        current += ` ${w}`;
       } else {
-        window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
-        return () => window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
+        chunks.push(current);
+        current = w;
       }
     }
-    // Cleanup: cancel any speech when component unmounts
-    return () => {
-      _stopSpeech();
-    };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (current) chunks.push(current);
+  }
+  return chunks;
+}
 
-  // ── Cancel if language / text changes while speaking ──────────────────────
+/**
+ * Selects a matching voice for targetLang ('hi-IN' or 'en-IN').
+ * Prefers localService === true; returns { voice, isOnline, hasAnyVoice }.
+ */
+export function selectMatchingVoice(voices, language, allowOnline = false) {
+  const prefix = language === 'hi' ? 'hi' : 'en';
+  const targetLocale = language === 'hi' ? 'hi-IN' : 'en-IN';
+  const matching = (voices || []).filter((v) =>
+    (v.lang || '').toLowerCase().startsWith(prefix)
+  );
+
+  if (matching.length === 0) {
+    return { voice: null, isOnline: false, onlineCandidate: null, hasAnyVoice: false };
+  }
+
+  const localExact = matching.find((v) => v.localService && v.lang === targetLocale);
+  const localAny = localExact || matching.find((v) => v.localService);
+  if (localAny) {
+    return { voice: localAny, isOnline: false, onlineCandidate: null, hasAnyVoice: true };
+  }
+
+  const onlineExact = matching.find((v) => v.lang === targetLocale) || matching[0];
+  if (allowOnline && onlineExact) {
+    return { voice: onlineExact, isOnline: true, onlineCandidate: onlineExact, hasAnyVoice: true };
+  }
+  return { voice: null, isOnline: true, onlineCandidate: onlineExact, hasAnyVoice: true };
+}
+
+function cleanTextForSpeech(raw) {
+  return (raw || '')
+    .replace(/[\u{1F000}-\u{1FFFF}]/gu, ' ')
+    .replace(/🚨|⚠️|🆘/g, ' ')
+    .replace(/[•\-*#_`]/g, ' ')
+    .replace(/\r?\n/g, '. ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * AudioReadAloud — plays the complete approved warning text using the browser's
+ * Web Speech API with ordered chunking, Listen / Pause / Resume / Stop controls,
+ * local-voice preference, single-active-warning coordination, and clear error states.
+ */
+export function AudioReadAloud({ text, language = 'en' }) {
+  const instanceId = useId();
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [supported, setSupported] = useState(false);
+  const [voices, setVoices] = useState([]);
+  const [allowOnlineVoice, setAllowOnlineVoice] = useState(false);
+  const [playbackError, setPlaybackError] = useState(null);
+
+  const sessionRef = useRef(0);
+  const chunksRef = useRef([]);
+  const chunkIndexRef = useRef(0);
+  const resumeIntervalRef = useRef(null);
+  const activeVoiceRef = useRef(null);
+
+  const clearResumeTimer = useCallback(() => {
+    if (resumeIntervalRef.current) {
+      clearInterval(resumeIntervalRef.current);
+      resumeIntervalRef.current = null;
+    }
+  }, []);
+
+  const resetLocalState = useCallback(() => {
+    sessionRef.current += 1;
+    clearResumeTimer();
+    chunksRef.current = [];
+    chunkIndexRef.current = 0;
+    setIsSpeaking(false);
+    setIsPaused(false);
+  }, [clearResumeTimer]);
+
+  // Support detection, async voice loading, global stop listener, and unmount cleanup
   useEffect(() => {
-    if (isSpeaking) {
-      _stopSpeech();
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return undefined;
+    }
+    setSupported(true);
+
+    const loadVoices = () => {
+      const list = window.speechSynthesis.getVoices() || [];
+      setVoices(list);
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+
+    const onGlobalStop = (e) => {
+      if (e?.detail?.sourceId !== instanceId) {
+        resetLocalState();
+      }
+    };
+    window.addEventListener(STOP_SPEECH_EVENT, onGlobalStop);
+
+    return () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', loadVoices);
+      window.removeEventListener(STOP_SPEECH_EVENT, onGlobalStop);
+      resetLocalState();
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cancel errors on unmount
+      }
+    };
+  }, [instanceId, resetLocalState]);
+
+  // Stop audio immediately when language or warning text changes
+  useEffect(() => {
+    setPlaybackError(null);
+    setAllowOnlineVoice(false);
+    if (isSpeaking || isPaused) {
+      stopAllSpeechPlayback();
+      resetLocalState();
     }
   }, [language, text]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Internal helpers ───────────────────────────────────────────────────────
-  function _stopSpeech() {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    if (resumeInterval.current) {
-      clearInterval(resumeInterval.current);
-      resumeInterval.current = null;
-    }
-    setIsSpeaking(false);
-    utteranceRef.current = null;
-  }
+  const speakChunk = useCallback(
+    (index, mySession, voice) => {
+      if (mySession !== sessionRef.current) return;
+      const chunks = chunksRef.current;
+      if (index >= chunks.length) {
+        resetLocalState();
+        return;
+      }
 
-  function _getBestVoice(targetLang) {
-    const voices = window.speechSynthesis.getVoices() || [];
-    // Exact locale match first
-    let voice = voices.find(v => v.lang === targetLang);
-    if (!voice) {
-      // Prefix match (e.g. "hi" matches "hi-IN", "hi-IN-x-hing" etc.)
-      const prefix = targetLang.split('-')[0].toLowerCase();
-      voice = voices.find(v => v.lang.toLowerCase().startsWith(prefix));
-    }
-    return voice || null;
-  }
+      chunkIndexRef.current = index;
+      const targetLang = language === 'hi' ? 'hi-IN' : 'en-IN';
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      utterance.lang = targetLang;
+      utterance.rate = language === 'hi' ? 0.9 : 0.95;
+      utterance.pitch = 1.0;
+      utterance.volume = 1.0;
+      if (voice) utterance.voice = voice;
 
-  function _cleanTextForSpeech(raw, lang) {
-    // Remove emojis, markdown bullets, section-header symbols
-    let clean = raw
-      .replace(/[\u{1F000}-\u{1FFFF}]/gu, ' ')   // emoji block
-      .replace(/🚨|⚠️|🆘/g, ' ')
-      .replace(/[•\-\*#_`]/g, ' ')                 // markdown
-      .replace(/\r?\n/g, '. ')                      // newlines → spoken pauses
-      .replace(/\s{2,}/g, ' ')
-      .trim();
+      utterance.onend = () => {
+        if (mySession !== sessionRef.current) return;
+        speakChunk(index + 1, mySession, voice);
+      };
 
-    // For Hindi, prepend a language cue so TTS engine is sure of the locale
-    if (lang === 'hi') {
-      clean = clean;   // already Devanagari; locale set on utterance is enough
-    }
-    return clean;
-  }
+      utterance.onerror = (e) => {
+        if (mySession !== sessionRef.current) return;
+        if (e?.error !== 'interrupted' && e?.error !== 'canceled') {
+          setPlaybackError(
+            `Audio playback failed (${e?.error || 'unknown error'}). Please read the warning text below.`
+          );
+        }
+        resetLocalState();
+      };
 
-  // ── Toggle handler ─────────────────────────────────────────────────────────
-  const handleToggleSpeech = () => {
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch (err) {
+        setPlaybackError(
+          `Audio playback could not start (${err?.message || 'error'}). Please read the warning text below.`
+        );
+        resetLocalState();
+      }
+    },
+    [language, resetLocalState]
+  );
+
+  const handleListen = (overrideOnline = allowOnlineVoice) => {
     if (!supported || !text) return;
+    setPlaybackError(null);
 
-    if (isSpeaking) {
-      _stopSpeech();
+    const currentVoices = window.speechSynthesis.getVoices() || voices;
+    const { voice, onlineCandidate, hasAnyVoice } = selectMatchingVoice(
+      currentVoices,
+      language,
+      overrideOnline
+    );
+
+    if (!voice) {
+      const langLabel = language === 'hi' ? 'Hindi (hi-IN)' : 'English';
+      if (hasAnyVoice && onlineCandidate) {
+        setPlaybackError({
+          type: 'online-prompt',
+          message: `No local ${langLabel} voice is installed on this device. An online browser voice (${onlineCandidate.name}) is available.`,
+        });
+      } else {
+        setPlaybackError({
+          type: 'missing',
+          message: `No suitable ${langLabel} voice is available on this device/browser. Please read the warning text below.`,
+        });
+      }
       return;
     }
 
-    // Cancel anything already playing (safety net)
-    window.speechSynthesis.cancel();
+    // Stop any other warning playback first
+    stopAllSpeechPlayback(instanceId);
+    resetLocalState();
 
-    const targetLang = language === 'hi' ? 'hi-IN' : 'en-IN';
-    const cleanText  = _cleanTextForSpeech(text, language);
+    const clean = cleanTextForSpeech(text);
+    const chunks = splitSpeechChunks(clean);
+    if (chunks.length === 0) return;
 
-    const utterance  = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang   = targetLang;
-    utterance.rate   = language === 'hi' ? 0.88 : 0.92;  // slightly slower for Hindi
-    utterance.pitch  = 1.0;
-    utterance.volume = 1.0;
+    const mySession = sessionRef.current + 1;
+    sessionRef.current = mySession;
+    chunksRef.current = chunks;
+    chunkIndexRef.current = 0;
+    activeVoiceRef.current = voice;
 
-    // Select best matching voice (delayed voice loading in Chrome)
-    const voice = _getBestVoice(targetLang);
-    if (voice) utterance.voice = voice;
-
-    utterance.onend = () => {
-      _stopSpeech();
-    };
-    utterance.onerror = (e) => {
-      // 'interrupted' is not a real error — it's thrown when cancel() is called
-      if (e.error !== 'interrupted' && e.error !== 'canceled') {
-        console.warn('TTS error:', e.error);
-      }
-      _stopSpeech();
-    };
-
-    utteranceRef.current = utterance;
-    window.speechSynthesis.speak(utterance);
     setIsSpeaking(true);
+    setIsPaused(false);
+    speakChunk(0, mySession, voice);
 
-    // Workaround for Chrome bug: TTS silently pauses after ~14-15 s
-    resumeInterval.current = setInterval(() => {
-      if (window.speechSynthesis.speaking && window.speechSynthesis.paused) {
+    clearResumeTimer();
+    resumeIntervalRef.current = setInterval(() => {
+      if (mySession !== sessionRef.current) return;
+      if (window.speechSynthesis.speaking && !window.speechSynthesis.paused && !isPaused) {
+        // Keep long utterances alive in Chromium without altering user-initiated pause
+        window.speechSynthesis.pause();
         window.speechSynthesis.resume();
-      } else if (!window.speechSynthesis.speaking) {
-        // Speech finished naturally
-        _stopSpeech();
       }
     }, 10000);
   };
 
-  // ── Render ─────────────────────────────────────────────────────────────────
+  const handlePause = () => {
+    if (!supported || !isSpeaking || isPaused) return;
+    try {
+      window.speechSynthesis.pause();
+      setIsPaused(true);
+    } catch {
+      setPlaybackError({ type: 'error', message: 'Could not pause playback in this browser.' });
+    }
+  };
+
+  const handleResume = () => {
+    if (!supported || !isSpeaking || !isPaused) return;
+    try {
+      window.speechSynthesis.resume();
+      setIsPaused(false);
+    } catch {
+      setPlaybackError({ type: 'error', message: 'Could not resume playback in this browser.' });
+    }
+  };
+
+  const handleStop = () => {
+    stopAllSpeechPlayback();
+    resetLocalState();
+  };
+
   if (!supported) {
     return (
-      <div className="audio-speech-bar" style={{ opacity: 0.6 }}>
-        <Volume2 size={18} color="var(--text-muted)" />
-        <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-          Audio read-aloud is not supported in this browser.
+      <div className="audio-speech-bar" style={{ opacity: 0.75 }}>
+        <Volume2 size={18} color="var(--text-muted)" aria-hidden="true" />
+        <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+          Audio read-aloud is not supported in this browser. Please read the warning text below.
         </span>
       </div>
     );
   }
 
-  const label = language === 'hi'
-    ? 'सुरक्षा निर्देश सुनें'
-    : 'Listen to Safety Instructions';
-
-  const playLabel = language === 'hi' ? 'चलाएं (Play)' : 'Play';
-  const stopLabel = language === 'hi' ? 'रोकें (Stop)'  : 'Stop';
+  const barLabel = language === 'hi' ? 'चेतावनी सुनें' : 'Listen to Warning';
+  const listenBtnLabel = language === 'hi' ? 'सुनें (Listen)' : 'Listen';
+  const pauseBtnLabel = language === 'hi' ? 'रोककर रखें (Pause)' : 'Pause';
+  const resumeBtnLabel = language === 'hi' ? 'फिर चलाएं (Resume)' : 'Resume';
+  const stopBtnLabel = language === 'hi' ? 'बंद करें (Stop)' : 'Stop';
 
   return (
-    <div className="audio-speech-bar">
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <Volume2 size={18} color="var(--color-terracotta)" />
-        <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#ffffff' }}>
-          {label}
-        </span>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '0.75rem' }}>
+      <div className="audio-speech-bar" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Volume2 size={18} color="var(--color-terracotta)" aria-hidden="true" />
+          <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#ffffff' }}>
+            {barLabel}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          {!isSpeaking && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline cb-touch-target"
+              onClick={() => handleListen(allowOnlineVoice)}
+              disabled={!text}
+              aria-label={listenBtnLabel}
+              style={{ minHeight: '44px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+            >
+              <Play size={14} aria-hidden="true" />
+              <span>{listenBtnLabel}</span>
+            </button>
+          )}
+
+          {isSpeaking && !isPaused && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline cb-touch-target"
+              onClick={handlePause}
+              aria-label={pauseBtnLabel}
+              style={{ minHeight: '44px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+            >
+              <Pause size={14} aria-hidden="true" />
+              <span>{pauseBtnLabel}</span>
+            </button>
+          )}
+
+          {isSpeaking && isPaused && (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary cb-touch-target"
+              onClick={handleResume}
+              aria-label={resumeBtnLabel}
+              style={{ minHeight: '44px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+            >
+              <Play size={14} aria-hidden="true" />
+              <span>{resumeBtnLabel}</span>
+            </button>
+          )}
+
+          {isSpeaking && (
+            <button
+              type="button"
+              className="btn btn-sm btn-danger cb-touch-target"
+              onClick={handleStop}
+              aria-label={stopBtnLabel}
+              style={{ minHeight: '44px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+            >
+              <Square size={14} aria-hidden="true" />
+              <span>{stopBtnLabel}</span>
+            </button>
+          )}
+        </div>
       </div>
-      <button
-        type="button"
-        className={`btn btn-sm ${isSpeaking ? 'btn-danger' : 'btn-outline'}`}
-        onClick={handleToggleSpeech}
-        disabled={!text}
-        aria-label={isSpeaking ? stopLabel : playLabel}
-      >
-        {isSpeaking ? (
-          <>
-            <Square size={14} />
-            <span>{stopLabel}</span>
-          </>
-        ) : (
-          <>
-            <Play size={14} />
-            <span>{playLabel}</span>
-          </>
-        )}
-      </button>
+
+      {playbackError && (
+        <div
+          role="alert"
+          style={{
+            padding: '0.6rem 0.8rem',
+            borderRadius: '8px',
+            background: '#fffbeb',
+            border: '1px solid #fde68a',
+            color: '#92400e',
+            fontSize: '0.82rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.5rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <AlertTriangle size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
+            <span>{typeof playbackError === 'string' ? playbackError : playbackError.message}</span>
+          </div>
+          {typeof playbackError === 'object' && playbackError.type === 'online-prompt' && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline cb-touch-target"
+              onClick={() => {
+                setAllowOnlineVoice(true);
+                handleListen(true);
+              }}
+              style={{ minHeight: '38px', background: '#ffffff' }}
+            >
+              Allow Online Voice
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

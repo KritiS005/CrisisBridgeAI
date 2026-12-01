@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Modal } from '../common/Modal';
+import { VoiceRecorderControl } from './VoiceRecorderControl';
 import { api } from '../../services/api';
 import {
   HelpCircle,
@@ -10,9 +11,6 @@ import {
   Send,
   AlertTriangle,
   Mic,
-  Square,
-  RotateCcw,
-  Trash2,
   Sparkles,
   CheckCircle2,
   Edit3,
@@ -39,20 +37,6 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
   const [typedSituation, setTypedSituation] = useState('');
   const [voiceTranscript, setVoiceTranscript] = useState('');
 
-  // Audio Recording States
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [audioBlob, setAudioBlob] = useState(null);
-  const [audioUrl, setAudioUrl] = useState(null);
-  const [transcribing, setTranscribing] = useState(false);
-  const [micError, setMicError] = useState(null);
-
-  // MediaRecorder refs
-  const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
-  const timerIntervalRef = useRef(null);
-  const speechRecognitionRef = useRef(null);
-
   // AI Extraction & Review Panel States
   const [extracting, setExtracting] = useState(false);
   const [aiError, setAiError] = useState(null);
@@ -70,164 +54,6 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
     { id: 'food_water', label: 'Food & Clean Water', icon: <Droplets size={18} />, desc: 'Critical shortage of safe drinking water or ration' },
     { id: 'special_needs', label: 'Elderly / Special Needs', icon: <HelpCircle size={18} />, desc: 'Mobility support, infant care, or specialized equipment' },
   ];
-
-  // Cleanup media recording when component unmounts or closes
-  useEffect(() => {
-    return () => {
-      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-        mediaRecorderRef.current.stop();
-      }
-      if (audioUrl) {
-        URL.revokeObjectURL(audioUrl);
-      }
-    };
-  }, [audioUrl]);
-
-  // Handle Recording Timer
-  useEffect(() => {
-    if (isRecording) {
-      setRecordingSeconds(0);
-      timerIntervalRef.current = setInterval(() => {
-        setRecordingSeconds((prev) => prev + 1);
-      }, 1000);
-    } else {
-      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-    }
-  }, [isRecording]);
-
-  // Start Voice Recording
-  const startRecording = async () => {
-    setMicError(null);
-    audioChunksRef.current = [];
-
-    // Optional client-side browser speech recognition for real-time multilingual fallback
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let liveTranscriptBuffer = '';
-    if (SpeechRecognition) {
-      try {
-        const recognizer = new SpeechRecognition();
-        recognizer.continuous = true;
-        recognizer.interimResults = true;
-        recognizer.lang = 'hi-IN'; // Will also pick up Hinglish & English
-        recognizer.onresult = (event) => {
-          let interim = '';
-          for (let i = event.resultIndex; i < event.results.length; ++i) {
-            interim += event.results[i][0].transcript;
-          }
-          if (interim) {
-            liveTranscriptBuffer = interim;
-            setVoiceTranscript((prev) => (prev ? prev + ' ' : '') + interim);
-          }
-        };
-        recognizer.onerror = () => {};
-        speechRecognitionRef.current = recognizer;
-        recognizer.start();
-      } catch (e) {
-        console.warn('Browser SpeechRecognition not active:', e);
-      }
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      let mimeType = 'audio/webm';
-      if (!MediaRecorder.isTypeSupported('audio/webm')) {
-        if (MediaRecorder.isTypeSupported('audio/mp4')) mimeType = 'audio/mp4';
-        else if (MediaRecorder.isTypeSupported('audio/ogg')) mimeType = 'audio/ogg';
-        else mimeType = '';
-      }
-
-      const mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      mediaRecorderRef.current = mediaRecorder;
-
-      mediaRecorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-
-      mediaRecorder.onstop = async () => {
-        const blob = new Blob(audioChunksRef.current, { type: mimeType || 'audio/webm' });
-        setAudioBlob(blob);
-        const url = URL.createObjectURL(blob);
-        setAudioUrl(url);
-
-        // Stop all audio stream tracks
-        stream.getTracks().forEach((track) => track.stop());
-
-        // Stop browser speech recognizer if running
-        if (speechRecognitionRef.current) {
-          try {
-            speechRecognitionRef.current.stop();
-          } catch (e) {}
-        }
-
-        // Send recorded audio to backend for server-side transcription
-        await processAudioTranscription(blob, mimeType || 'audio/webm', liveTranscriptBuffer);
-      };
-
-      mediaRecorder.start(250);
-      setIsRecording(true);
-    } catch (err) {
-      console.error('Microphone access failed:', err);
-      let msg = 'Could not access microphone.';
-      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        msg = 'Microphone permission was denied. Please allow microphone access in your browser address bar, or type your emergency situation directly.';
-      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-        msg = 'No microphone device was detected on your system. Please use the text input below.';
-      }
-      setMicError(msg);
-      setIsRecording(false);
-    }
-  };
-
-  // Stop Recording
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-    }
-  };
-
-  // Discard Recording
-  const discardRecording = () => {
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
-    setAudioBlob(null);
-    setAudioUrl(null);
-    setVoiceTranscript('');
-    setIsRecording(false);
-    setRecordingSeconds(0);
-    setMicError(null);
-  };
-
-  // Transcribe Audio via Backend API
-  const processAudioTranscription = async (blob, mimeType, fallbackBuffer = '') => {
-    setTranscribing(true);
-    setMicError(null);
-    try {
-      const formData = new FormData();
-      const ext = mimeType.includes('mp4') ? 'mp4' : mimeType.includes('wav') ? 'wav' : 'webm';
-      formData.append('file', blob, `emergency_recording.${ext}`);
-
-      const result = await api.transcribeEmergencyAudio(formData);
-      if (result && result.transcript) {
-        setVoiceTranscript(result.transcript);
-      } else if (fallbackBuffer) {
-        setVoiceTranscript(fallbackBuffer);
-      } else if (result && result.error) {
-        setMicError(result.error);
-      }
-    } catch (err) {
-      console.warn('Server transcription error:', err);
-      if (fallbackBuffer) {
-        setVoiceTranscript(fallbackBuffer);
-      } else {
-        setMicError('Server transcription service is unavailable. You can type your emergency description directly.');
-      }
-    } finally {
-      setTranscribing(false);
-    }
-  };
 
   // Trigger Generative AI Extraction
   const handleReviewExtractedInfo = async () => {
@@ -282,13 +108,6 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
     setAppliedNotice('AI-extracted information applied to the fields below. Please review and verify before submitting.');
   };
 
-  // Format Elapsed Time (MM:SS)
-  const formatTime = (secs) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
-
   // Form Submit Handler
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -328,11 +147,8 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
   };
 
   const handleClose = () => {
-    if (isRecording) stopRecording();
-    discardRecording();
     setErrorMessage(null);
     setAiError(null);
-    setMicError(null);
     setAiExtractedData(null);
     setHasAppliedAi(false);
     setCitizenConfirmed(false);
@@ -355,7 +171,7 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
             type="button"
             className="btn btn-outline"
             onClick={handleClose}
-            disabled={loading || extracting || isRecording}
+            disabled={loading || extracting}
             id="btn-cancel-assistance"
           >
             Cancel
@@ -364,7 +180,7 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
             type="submit"
             form="emergency-assistance-form"
             className="btn btn-primary"
-            disabled={loading || extracting || isRecording}
+            disabled={loading || extracting}
             id="btn-submit-assistance"
             style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
           >
@@ -448,128 +264,33 @@ export function AssistanceModal({ isOpen, onClose, warningId, zoneId, onSubmitHe
           {/* Option 2: Describe Using Voice */}
           {inputTab === 'voice' && (
             <div className="citizen-assistance-group no-mb">
-              <div className="citizen-assistance-voice-box">
-                {micError && (
-                  <div className="citizen-assistance-error-banner" style={{ marginBottom: '0.75rem', textAlign: 'left' }}>
-                    <AlertTriangle size={15} style={{ flexShrink: 0 }} />
-                    <span>{micError}</span>
-                  </div>
-                )}
-
-                {/* Idle State: Start Recording */}
-                {!isRecording && !audioBlob && (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={startRecording}
-                      disabled={transcribing}
-                      style={{
-                        padding: '0.65rem 1.4rem',
-                        fontSize: '0.92rem',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px'
-                      }}
-                    >
-                      <Mic size={18} />
-                      <span>Describe Using Voice</span>
-                    </button>
-                    <small style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
-                      Click to speak in English, Hindi, or mixed Hindi-English
-                    </small>
-                  </div>
-                )}
-
-                {/* Active Recording State */}
-                {isRecording && (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.65rem' }}>
-                    <div className="citizen-assistance-recording-status">
-                      <div className="recording-dot" />
-                      <span>Recording Voice ({formatTime(recordingSeconds)})</span>
-                    </div>
-                    <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.82rem', color: '#6e5c53' }}>
-                      Speak clearly describing your situation, location, and people needing help...
-                    </p>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={stopRecording}
-                      style={{
-                        background: '#dc2626',
-                        color: '#ffffff',
-                        border: 'none',
-                        padding: '0.55rem 1.25rem',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontWeight: 600
-                      }}
-                    >
-                      <Square size={14} />
-                      <span>Stop Recording</span>
-                    </button>
-                  </div>
-                )}
-
-                {/* Recorded Audio Playback & Re-record */}
-                {!isRecording && audioBlob && (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
-                    {transcribing && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-terracotta)', fontSize: '0.84rem', fontWeight: 600 }}>
-                        <RefreshCw size={14} className="spin" />
-                        <span>Converting voice to text...</span>
-                      </div>
-                    )}
-                    {audioUrl && (
-                      <audio controls src={audioUrl} style={{ width: '100%', maxWidth: '380px', height: '40px' }} />
-                    )}
-                    <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={startRecording}
-                        disabled={transcribing}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                      >
-                        <RotateCcw size={13} />
-                        <span>Record Again</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={discardRecording}
-                        disabled={transcribing}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: '#dc2626', borderColor: '#fca5a5' }}
-                      >
-                        <Trash2 size={13} />
-                        <span>Discard Audio</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+              <VoiceRecorderControl
+                isActive={isOpen && inputTab === 'voice'}
+                buttonLabel="Describe Using Voice"
+                onTranscript={(transcript) => {
+                  setVoiceTranscript((prev) => (prev.trim() ? `${prev.trim()}\n${transcript}` : transcript));
+                  if (aiError) setAiError(null);
+                }}
+              />
 
               {/* Editable Voice Transcript */}
-              {(voiceTranscript || audioBlob) && (
-                <div style={{ marginTop: '0.75rem' }}>
-                  <label className="citizen-assistance-label" htmlFor="assistance-voice-transcript">
-                    Voice Transcript <span className="hint">(you can review and edit before AI extraction)</span>
-                  </label>
-                  <textarea
-                    id="assistance-voice-transcript"
-                    className="form-textarea"
-                    rows={3}
-                    placeholder="Your spoken words will appear here. You can make corrections before clicking Review Extracted Information."
-                    value={voiceTranscript}
-                    onChange={(e) => {
-                      setVoiceTranscript(e.target.value);
-                      if (aiError) setAiError(null);
-                    }}
-                    style={{ fontSize: '0.88rem' }}
-                  />
-                </div>
-              )}
+              <div style={{ marginTop: '0.75rem' }}>
+                <label className="citizen-assistance-label" htmlFor="assistance-voice-transcript">
+                  Voice Transcript <span className="hint">(you can review and edit before AI extraction)</span>
+                </label>
+                <textarea
+                  id="assistance-voice-transcript"
+                  className="form-textarea"
+                  rows={3}
+                  placeholder="Your spoken words will appear here. You can edit or type directly before clicking Review Extracted Information."
+                  value={voiceTranscript}
+                  onChange={(e) => {
+                    setVoiceTranscript(e.target.value);
+                    if (aiError) setAiError(null);
+                  }}
+                  style={{ fontSize: '0.88rem' }}
+                />
+              </div>
             </div>
           )}
 

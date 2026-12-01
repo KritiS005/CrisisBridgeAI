@@ -1,3 +1,5 @@
+import time
+from collections import defaultdict, deque
 from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
@@ -18,7 +20,7 @@ from backend.app.schemas.assistance import (
     AssistanceUnderstandingResponse,
     AudioTranscriptionResponse
 )
-from backend.app.services.auth_service import get_current_user, require_authenticated_user, require_authority
+from backend.app.services.auth_service import get_current_user, require_authenticated_user, require_authority, require_citizen
 from backend.app.services.analytics_service import compute_zone_metrics
 from backend.app.services.audit_service import log_audit_event
 from backend.app.services.websocket_manager import ws_manager
@@ -26,6 +28,23 @@ from backend.app.services.notification_service import notification_service
 from backend.app.services.assistance_ai_service import extract_assistance_with_ai, transcribe_audio_file
 
 router = APIRouter(prefix="/assistance", tags=["Assistance Requests"])
+
+_TRANSCRIBE_RATE_BUCKETS: dict[int, deque[float]] = defaultdict(deque)
+_TRANSCRIBE_MAX_PER_MIN = 10
+_TRANSCRIBE_MAX_BYTES = 10 * 1024 * 1024  # 10 MB (~90s+ of browser audio)
+
+
+def _enforce_transcribe_rate_limit(user_id: int) -> None:
+    now = time.monotonic()
+    q = _TRANSCRIBE_RATE_BUCKETS[user_id]
+    while q and now - q[0] >= 60.0:
+        q.popleft()
+    if len(q) >= _TRANSCRIBE_MAX_PER_MIN:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many voice transcription requests. Please wait a minute or type your message."
+        )
+    q.append(now)
 
 def _enrich_assistance_out(req: AssistanceRequest, db: Session) -> AssistanceRequestOut:
     """Helper to enrich AssistanceRequestOut with linked user, warning, and zone names."""
@@ -90,29 +109,30 @@ async def understand_emergency_situation(
 @router.post("/transcribe", response_model=AudioTranscriptionResponse)
 async def transcribe_voice_emergency(
     file: UploadFile = File(...),
-    current_user: Optional[User] = Depends(get_current_user)
+    current_user: User = Depends(require_citizen)
 ):
     """
     Multilingual speech-to-text endpoint for voice emergency descriptions:
-    Receives voice recording from browser MediaRecorder.
-    Validates audio format and size (max 25MB).
-    Transcribes spoken Hindi, English, or mixed speech via Gemini / Whisper.
+    Authenticated citizens only. Rate-limited per user, max 10MB audio.
+    Transcribes spoken Hindi, English, or mixed speech via configured Gemini model.
+    Never stores or logs raw audio or transcripts.
     """
-    # Validate content type
-    allowed_types = ["audio/webm", "audio/wav", "audio/mp4", "audio/ogg", "audio/mpeg", "audio/x-m4a", "audio/aac", "video/webm"]
-    content_type = file.content_type or "audio/webm"
-    if not any(t in content_type.lower() for t in allowed_types) and not file.filename.lower().endswith(('.webm', '.wav', '.mp3', '.ogg', '.m4a', '.mp4')):
+    _enforce_transcribe_rate_limit(current_user.id)
+
+    allowed_types = ("audio/webm", "audio/wav", "audio/mp4", "audio/ogg", "audio/mpeg", "audio/mp3", "audio/x-m4a", "audio/aac", "video/webm")
+    content_type = (file.content_type or "audio/webm").split(";")[0].strip().lower()
+    fname_lower = (file.filename or "").lower()
+    if not any(t in content_type for t in allowed_types) and not fname_lower.endswith(('.webm', '.wav', '.mp3', '.ogg', '.m4a', '.mp4')):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unsupported audio format '{content_type}'. Please use webm, wav, mp3, ogg, or mp4."
         )
 
-    # Read and validate size (max 25MB)
     file_bytes = await file.read()
-    if len(file_bytes) > 25 * 1024 * 1024:
+    if len(file_bytes) > _TRANSCRIBE_MAX_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Audio recording exceeds 25MB limit."
+            detail="Audio recording exceeds 10MB limit. Please keep recordings under 90 seconds."
         )
 
     res = await transcribe_audio_file(
